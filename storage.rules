@@ -1,0 +1,24 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Keep in sync with firestore.rules and js/firebase-config.js.
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in ['your.name@tcu.edu'];
+    }
+
+    match /media/{mediaId}/{fileName} {
+      allow read: if true;   // anyone with the link can view (fine for testing)
+
+      // Images and videos only, up to 4 GB each.
+      allow create, update: if isAdmin()
+        && request.resource.size < 4 * 1024 * 1024 * 1024
+        && (request.resource.contentType.matches('image/.*')
+            || request.resource.contentType.matches('video/.*'));
+
+      allow delete: if isAdmin();
+    }
+  }
+}

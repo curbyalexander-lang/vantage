@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>360 Viewer</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body class="viewer-body">
+  <div class="viewer-ui">
+    <a href="index.html" class="btn btn-ghost">← Library</a>
+    <div class="viewer-title">
+      <strong id="media-title">Loading…</strong>
+      <span id="media-meta" class="muted small"></span>
+    </div>
+  </div>
+
+  <p class="viewer-hint muted small" id="viewer-hint">Drag to look around · scroll to zoom</p>
+
+  <div id="video-controls" class="video-controls" hidden>
+    <button id="play-btn" class="btn">Play</button>
+    <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Seek">
+    <span id="time-label" class="small">0:00 / 0:00</span>
+    <button id="mute-btn" class="btn btn-ghost">Mute</button>
+  </div>
+
+  <div id="viewer-message" class="viewer-message" hidden></div>
+
+  <script type="module" src="js/viewer.js"></script>
+</body>
+</html>

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>360 Media Library</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>360 Media Library</h1>
+    <div class="auth-area">
+      <span id="user-label" class="muted"></span>
+      <button id="sign-in-btn" class="btn">Instructor sign in</button>
+      <button id="sign-out-btn" class="btn btn-ghost" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <div id="config-banner" class="banner" hidden>
+    Firebase isn't connected yet. Paste your project's config into <code>js/firebase-config.js</code> (see README).
+  </div>
+
+  <main>
+    <section id="upload-panel" class="panel" hidden>
+      <h2>Upload 360° media</h2>
+      <form id="upload-form" novalidate>
+        <label class="dropzone" id="dropzone">
+          <input type="file" id="file-input" accept="image/*,video/*">
+          <span id="dropzone-text">Choose or drop a 360° photo or video</span>
+        </label>
+
+        <div id="file-details" class="file-details" hidden>
+          <canvas id="thumb-preview" width="640" height="320"></canvas>
+          <div>
+            <p id="file-meta"></p>
+            <p id="aspect-warning" class="warn" hidden></p>
+            <p id="preview-note" class="muted" hidden>No preview: this browser can't decode the video (common with H.265). It can still upload and play on the Quest.</p>
+          </div>
+        </div>
+
+        <label class="field">Title
+          <input type="text" id="title-input" maxlength="120" required>
+        </label>
+
+        <div class="field-row">
+          <label class="field">Projection
+            <select id="projection-select">
+              <option value="360">360°</option>
+              <option value="180">180°</option>
+            </select>
+          </label>
+          <label class="field">Stereo format
+            <select id="stereo-select">
+              <option value="mono">Mono</option>
+              <option value="top-bottom">Stereo top/bottom</option>
+              <option value="left-right">Stereo side-by-side</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="field">Notes (optional)
+          <textarea id="notes-input" rows="2" maxlength="1000"></textarea>
+        </label>
+
+        <div class="actions">
+          <button type="submit" class="btn btn-primary" id="upload-btn" disabled>Upload</button>
+          <button type="button" class="btn btn-ghost" id="cancel-btn" hidden>Cancel upload</button>
+        </div>
+        <div id="progress-wrap" class="progress-wrap" hidden>
+          <progress id="progress" max="100" value="0"></progress>
+          <span id="progress-text" class="muted"></span>
+        </div>
+        <p id="upload-status" class="status" role="status"></p>
+      </form>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Library</h2>
+        <span id="library-count" class="muted"></span>
+      </div>
+      <p id="library-message" class="muted" hidden></p>
+      <ul id="library" class="grid"></ul>
+    </section>
+  </main>
+
+  <script type="module" src="js/library.js"></script>
+</body>
+</html>
