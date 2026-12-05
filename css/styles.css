@@ -134,6 +134,50 @@ main { max-width: 1100px; margin: 0 auto; padding: 20px 24px 60px; display: grid
   .choice-row .muted { display: none; }
 }
 
+/* Admin nav */
+.admin-nav { display: flex; gap: 4px; margin-right: auto; margin-left: 20px; }
+.admin-nav a { padding: 6px 12px; border-radius: 6px; color: var(--text); text-decoration: none; font-size: 0.95rem; }
+.admin-nav a:hover { background: #f0edf3; }
+.admin-nav a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+/* Classes */
+.checks-field { border: 0; padding: 0; margin: 0 0 12px; }
+.checks-field legend { font-size: 0.9rem; font-weight: 600; margin-bottom: 6px; padding: 0; }
+.checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px 16px; font-weight: 400; }
+.check { display: flex; gap: 8px; align-items: center; font-size: 0.9rem; }
+.class-list { display: grid; gap: 14px; }
+.class-card { border: 1px solid var(--line); border-radius: 10px; padding: 16px; background: #fff; }
+.class-card.closed { background: #fafafa; }
+.class-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.class-head h3 { margin: 0 0 2px; font-size: 1.05rem; }
+.class-head p { margin: 0; }
+.class-code {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 1.6rem; font-weight: 700;
+  letter-spacing: 0.12em; color: var(--accent); background: var(--accent-soft); padding: 4px 12px; border-radius: 8px;
+}
+.class-card > .card-actions { margin: 12px 0 14px; padding: 0; }
+.pill { font-size: 0.72rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; vertical-align: middle; }
+.pill-open { background: #e3f3e7; color: var(--ok); }
+.pill-closed { background: #eee; color: #666; }
+.participants { border-top: 1px solid var(--line); padding-top: 12px; }
+.participants-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.participants-head strong { margin-right: auto; font-size: 0.9rem; }
+.people { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.people th { text-align: left; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); padding: 6px 8px; }
+.people td { border-bottom: 1px solid #eee; padding: 6px 8px; }
+.people td:last-child { text-align: right; }
+.btn-small { padding: 3px 10px; font-size: 0.8rem; }
+
+/* Join page (sized for the headset browser) */
+.join-main { max-width: 760px; }
+#home-step { display: grid; gap: 20px; }
+.join-body .panel h2 { font-size: 1.5rem; }
+.field.big { font-size: 1.05rem; }
+.field.big input { font-size: 1.4rem; padding: 12px 14px; }
+#code-input { text-transform: uppercase; letter-spacing: 0.2em; font-family: ui-monospace, Menlo, Consolas, monospace; }
+#pin-input { letter-spacing: 0.4em; max-width: 220px; }
+.btn-big { font-size: 1.1rem; padding: 12px 22px; }
+
 /* Viewer */
 .viewer-body { background: #000; overflow: hidden; }
 .viewer-body canvas { display: block; touch-action: none; cursor: grab; }
