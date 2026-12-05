@@ -1,6 +1,33 @@
-# VR Case Study Platform: Stage 4 (participant sign-in)
+# VR Case Study Platform: Stage 5 (responses and reflections)
 
-## Participant sign-in (new in Stage 4)
+## Responses and reflections (new in Stage 5)
+
+When a signed-in student plays a scenario, everything they do is saved as a **session**: each choice, ratings, written reflections, endings reached, and Go back / Replay / Restart. Instructors previewing without a student sign-in see the same questions, but nothing is saved. The viewer says "Preview: responses aren't saved".
+
+**In the headset, after each choice** (each step can be skipped):
+1. **Confidence:** tap 1–5.
+2. **What influenced them:** tap one of four options you write.
+3. **Why did you choose this?** Select **Write** and the Quest system keyboard opens over the scene. The keyboard's microphone button lets students dictate instead of typing. The text appears on the panel as they go. **Done** saves it, and the next clip plays.
+
+**At an ending:** "What would you do differently?" works the same way. Then **Finish** returns students to their scenario list.
+
+**Set the questions:** in each project's Scenario section, open **Reflection questions**. You can turn each question on or off, reword it, write the four influence options, and set the prompts for the laptop reflection. Save the scenario to apply.
+
+**On a laptop afterward:** on the join page, students see **Your reflections** with each session they've played. **Write reflection** opens their path in order: each decision with the question, their choice, rating, influence and headset reflection, plus a box for a longer reflection. Endings appear along the way, and an overall reflection comes at the end. It saves automatically as they type.
+
+**Reviewing responses:** on **Classes**, use **Show participants**, then **Responses** next to a student. **Export responses (CSV)** downloads one row per decision, ending and overall reflection for the whole class. It opens in Excel and is ready for analysis.
+
+**If a student goes back and chooses again,** both choices are kept. The earlier one is marked "went back and changed" in the review and the CSV, and its column reads "yes".
+
+**Removing a student or deleting a class also deletes their saved responses.** Export first if you need them.
+
+**Typing in the headset** requires Quest Browser 26.1 or later. If the system keyboard isn't available, the written question says so, and students can skip it.
+
+**Updating from Stage 4:** paste the new `firestore.rules` into Firestore > Rules (replace the email again) and Publish. It adds the `sessions` collection under each participant. Nothing else to change in Firebase.
+
+---
+
+## Stage 4: participant sign-in
 
 **Instructors:** click **Classes** in the top bar.
 1. **New class:** give it a name and tick the scenarios it includes. The app creates a 6-character class code. Codes leave out 0/O and 1/I, so they're easy to read aloud.
@@ -61,7 +88,9 @@ It supports 360° and 180° media, in mono or stereo (top/bottom or side-by-side
 | File | What it does |
 | --- | --- |
 | `index.html`, `js/library.js` | Instructor pages: projects, upload, scenario editor, classes |
-| `join.html`, `js/join.js`, `js/participant.js` | Student sign-in (class code + name + PIN) and scenario list |
+| `join.html`, `js/join.js`, `js/participant.js` | Student sign-in (class code + name + PIN), scenario list, list of past sessions |
+| `reflect.html`, `js/reflect.js` | Student laptop reflection on a past session |
+| `js/recorder.js`, `js/reflection-config.js` | Saving sessions; reflection question defaults |
 | `viewer.html`, `js/viewer.js`, `js/vr-panel.js` | WebXR viewer and scenario player (three.js) |
 | `js/firebase-config.js` | **Your Firebase config and instructor email list** |
 | `js/firebase.js` | Connects to Firebase; shared helpers |
@@ -109,6 +138,8 @@ It supports 360° and 180° media, in mono or stereo (top/bottom or side-by-side
 **Projects** (Firestore `projects` collection): `name`, `description`, `createdBy`, `createdAt`, `updatedAt`.
 
 **Classes** (Firestore `classes/{CODE}`): `name`, `projectIds`, `active`, `createdBy`, `createdAt`. Subcollections: `participants/{id}` (`name`, `nameKey`, `createdAt`, `lastSeen`) and `names/{nameKey}` (`name`, `createdAt`).
+
+**Sessions** (`classes/{CODE}/participants/{id}/sessions/{sessionId}`): `projectId`, `projectName`, `participantName`, `startedAt`, `updatedAt`, `completed`, `decisions` (each: `nodeId`, `nodeTitle`, `prompt`, `choice`, `target`, `targetTitle`, `at`, `superseded`, `confidence`, `influence`, `reflection`), `endings` (`nodeId`, `title`, `message`, `at`, `reflection`), `events` (the full log), `later` (`decisions` by index, `overall`). Times are milliseconds since 1970.
 
 **Media** (Firestore `media` collection): `projectId`, `title`, `notes`, `kind` (image/video), `projection` (360/180), `stereo` (mono/top-bottom/left-right), `contentType`, `fileName`, `size`, `width`, `height`, `duration`, `storagePath`, `url`, `thumbPath`, `thumbUrl`, `uploadedBy`, `uploadedByUid`, `createdAt`.
 
