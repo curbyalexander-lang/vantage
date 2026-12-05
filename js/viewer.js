@@ -6,6 +6,8 @@ import {
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { Panel } from "./vr-panel.js";
 import { getParticipant } from "./participant.js";
+import { createRecorder } from "./recorder.js";
+import { normalizeReflection } from "./reflection-config.js";
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -77,6 +79,7 @@ async function playScenario(projectId) {
   if (!pSnap.exists()) return showMessage("This project wasn't found. It may have been deleted.");
   const project = pSnap.data();
   const scenario = project.scenario || {};
+  const ask = normalizeReflection(scenario.reflection);
   setBackLink(projectId, `← ${project.name}`);
   $("media-title").textContent = project.name;
   document.title = `${project.name} · Scenario`;
@@ -85,6 +88,12 @@ async function playScenario(projectId) {
   const items = new Map(mSnap.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
   if (!scenario.start || !items.has(scenario.start)) {
     return showMessage("This project doesn't have a scenario yet. On the project page, choose a start clip in the Scenario section and save.");
+  }
+
+  const recorder = createRecorder({ participant, projectId, projectName: project.name });
+  if (recorder.preview) {
+    $("participant-label").textContent = "Preview: responses aren't saved";
+    $("participant-label").hidden = false;
   }
 
   const stage = createStage();
@@ -131,44 +140,112 @@ async function playScenario(projectId) {
     }
   }
 
-  function showDecision(id) {
-    const item = items.get(id);
-    const node = scenario.nodes?.[id];
-    const choices = validChoices(id);
+  function navFooter(id, { restart = false } = {}) {
     const footer = [];
-    if (item.kind === "video") {
+    if (items.get(id).kind === "video") {
       footer.push({ label: "Replay", onSelect: () => {
+        recorder.event("replay", { node: id });
         stage.panel.hide();
         stage.video.currentTime = 0;
         stage.video.play().catch(() => {});
       } });
     }
     if (history.length) {
-      footer.push({ label: "Go back", onSelect: () => goTo(history.pop(), { atDecision: true }) });
+      footer.push({ label: "Go back", onSelect: () => {
+        const prev = history.pop();
+        recorder.event("back", { from: id, to: prev });
+        goTo(prev, { atDecision: true });
+      } });
     }
+    if (restart) {
+      footer.push({ label: "Restart", onSelect: () => {
+        started = true;
+        history.length = 0;
+        recorder.event("restart");
+        goTo(scenario.start, { play: true });
+      } });
+    }
+    return footer;
+  }
 
+  function showDecision(id) {
+    const node = scenario.nodes?.[id];
+    const choices = validChoices(id);
     if (choices.length) {
       stage.showPanel({
         title: "Decision",
         text: node.prompt || "What do you do?",
         choices: choices.map((c) => ({
           label: c.label,
-          onSelect: () => { started = true; history.push(id); goTo(c.target, { play: true }); }
+          onSelect: () => choose(id, node, c)
         })),
-        footer
+        footer: navFooter(id)
       });
     } else {
-      footer.push({ label: "Restart", onSelect: () => {
-        started = true;
-        history.length = 0;
-        goTo(scenario.start, { play: true });
-      } });
-      stage.showPanel({
-        title: "End of scenario",
-        text: node?.endMessage || "You've reached the end of this path.",
-        footer
-      });
+      showEnding(id, node);
     }
+  }
+
+  async function choose(id, node, choice) {
+    started = true;
+    history.push(id);
+    recorder.decision({
+      nodeId: id,
+      nodeTitle: items.get(id).title,
+      prompt: node.prompt || "",
+      choice: choice.label,
+      target: choice.target,
+      targetTitle: items.get(choice.target)?.title || ""
+    });
+
+    if (ask.confidence.on) {
+      const value = await askRating(stage, {
+        title: "Your choice",
+        text: `You chose: "${choice.label}"\n${ask.confidence.question}`,
+        caption: ["Not at all", "Very"]
+      });
+      if (value != null) recorder.updateDecision({ confidence: value });
+    }
+    const options = ask.influence.options.map((o) => o.trim()).filter(Boolean);
+    if (ask.influence.on && options.length) {
+      const value = await askOptions(stage, { title: "Your choice", text: ask.influence.question, options });
+      if (value != null) recorder.updateDecision({ influence: value });
+    }
+    if (ask.afterChoice.on) {
+      const text = await askWritten(stage, { title: "Reflect", prompt: ask.afterChoice.prompt, doneLabel: "Done: save and continue" });
+      if (text) recorder.updateDecision({ reflection: text });
+    }
+    goTo(choice.target, { play: true });
+  }
+
+  async function showEnding(id, node) {
+    const message = node?.endMessage || "You've reached the end of this path.";
+    recorder.ending({ nodeId: id, title: items.get(id).title, message });
+    if (ask.atEnding.on) {
+      const text = await askWritten(stage, {
+        title: "End of scenario",
+        prompt: `${message}\n${ask.atEnding.prompt}`,
+        doneLabel: "Done: save my reflection"
+      });
+      if (current !== id) return;   // they left this ending while writing
+      if (text) recorder.updateEnding({ reflection: text });
+    }
+    stage.showPanel({
+      title: "End of scenario",
+      text: recorder.preview
+        ? `${message}\n(Preview: responses aren't saved.)`
+        : `${message}\nYour responses are saved. You can write a longer reflection on a laptop later.`,
+      choices: [{ label: "Finish", onSelect: finish }],
+      footer: navFooter(id, { restart: true })
+    });
+  }
+
+  async function finish() {
+    stage.panel.hide();
+    await recorder.flush();
+    const session = stage.renderer.xr.getSession();
+    if (session) await session.end().catch(() => {});
+    location.href = fromJoin || participant ? "join.html" : `index.html#/project/${encodeURIComponent(projectId)}`;
   }
 
   stage.onEnterVR = () => {
@@ -179,6 +256,69 @@ async function playScenario(projectId) {
   stage.onPlayButton = () => { started = true; };
 
   await goTo(scenario.start);
+}
+
+/* ============================================================
+   Reflection steps (each resolves with the answer, or null if skipped)
+   ============================================================ */
+
+function askRating(stage, { title, text, caption }) {
+  return new Promise((resolve) => {
+    stage.showPanel({
+      title, text,
+      row: [1, 2, 3, 4, 5].map((n) => ({ label: String(n), onSelect: () => resolve(n) })),
+      rowCaption: caption,
+      footer: [{ label: "Skip", onSelect: () => resolve(null) }]
+    });
+  });
+}
+
+function askOptions(stage, { title, text, options }) {
+  return new Promise((resolve) => {
+    stage.showPanel({
+      title, text,
+      choices: options.map((o) => ({ label: o, onSelect: () => resolve(o) })),
+      footer: [{ label: "Skip", onSelect: () => resolve(null) }]
+    });
+  });
+}
+
+// Short written answer using the Quest system keyboard (which has a dictation mic).
+function askWritten(stage, { title, prompt, doneLabel }) {
+  return new Promise((resolve) => {
+    let saved = "";        // text from earlier keyboard sessions
+    let live = "";         // text in the current keyboard session
+    const joined = () => [saved, live].map((s) => s.trim()).filter(Boolean).join(" ");
+    const canType = stage.canType();
+
+    const render = (place) => {
+      const text = joined();
+      const choices = [];
+      if (canType) choices.push({ label: text ? "Add more" : "Write", onSelect: openKeyboard });
+      if (text) choices.push({ label: doneLabel, onSelect: () => { stage.keyboard.close(); resolve(joined()); } });
+      stage.showPanel({
+        title,
+        text: prompt,
+        box: {
+          text,
+          placeholder: canType
+            ? "Select Write, then type, or tap the microphone on the keyboard to speak."
+            : "Typing isn't available here. Select Skip to continue."
+        },
+        choices,
+        footer: [{ label: "Skip", onSelect: () => { stage.keyboard.close(); resolve(null); } }]
+      }, place);
+    };
+
+    const openKeyboard = () => {
+      stage.keyboard.open({
+        onInput: (value) => { live = value; render(false); },
+        onClose: (value) => { live = ""; saved = [saved, value].map((s) => s.trim()).filter(Boolean).join(" "); render(false); }
+      });
+    };
+
+    render(true);
+  });
 }
 
 function showLastFrame(video) {
@@ -295,9 +435,18 @@ function createStage() {
       buildSphere(item, entry.texture);
     },
 
-    showPanel(opts) {
-      panel.show(opts, camera);
-    }
+    // place = true: put the panel in front of the viewer; false: update it where it is
+    showPanel(opts, place = true) {
+      panel.show(opts, place ? camera : null);
+    },
+
+    // Can participants type here? (Quest Browser shows its system keyboard in VR.)
+    canType() {
+      const session = renderer.xr.getSession();
+      return !session || session.isSystemKeyboardSupported === true;
+    },
+
+    keyboard: createKeyboard(renderer)
   };
 
   function buildSphere(item, texture) {
@@ -499,4 +648,40 @@ function setupVideoControls(stage) {
       label.textContent = `${fmtTime(v.currentTime)} / ${fmtTime(v.duration)}`;
     }
   }, 200);
+}
+
+/* Text entry. In the headset, focusing a text field opens the Quest system keyboard
+   on top of the VR scene (Quest Browser 26.1+). On a laptop, the field appears at
+   the bottom of the screen. Either way, the panel shows what's been typed. */
+function createKeyboard(renderer) {
+  const field = document.createElement("textarea");
+  field.className = "text-entry";
+  field.setAttribute("aria-label", "Your reflection");
+  field.placeholder = "Type your reflection, then select Done on the panel.";
+  field.maxLength = 2000;
+  document.body.append(field);
+  let handlers = null;
+
+  field.addEventListener("input", () => handlers?.onInput(field.value));
+  field.addEventListener("blur", () => {
+    if (!handlers) return;
+    const h = handlers;
+    handlers = null;
+    const value = field.value;
+    field.value = "";
+    field.classList.remove("visible");
+    h.onClose(value);
+  });
+
+  return {
+    open(h) {
+      handlers = h;
+      field.value = "";   // each keyboard session starts empty; earlier text is kept by the caller
+      field.classList.toggle("visible", !renderer.xr.isPresenting);
+      field.focus();
+    },
+    close() {
+      if (document.activeElement === field) field.blur();
+    }
+  };
 }

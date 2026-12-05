@@ -145,6 +145,7 @@ async function showHome(p) {
   msg.hidden = false;
   msg.textContent = "Loading scenarios…";
 
+  loadSessions(p);   // runs alongside the scenario list
   const ids = currentClass.projectIds || [];
   const projects = (await Promise.all(ids.map(async (id) => {
     try {
@@ -198,6 +199,46 @@ async function showHome(p) {
     body.append(actions);
     li.append(body);
     list.append(li);
+  }
+}
+
+async function loadSessions(p) {
+  const panel = $("sessions-panel");
+  const list = $("session-list");
+  list.replaceChildren();
+  panel.hidden = true;
+  try {
+    const snap = await getDocs(collection(db, "classes", p.code, "participants", p.id, "sessions"));
+    const sessions = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      .filter((s) => (s.decisions || []).length || (s.endings || []).length)
+      .sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
+    if (!sessions.length) return;
+    for (const s of sessions) {
+      const li = document.createElement("li");
+      const info = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = s.projectName;
+      const meta = document.createElement("div");
+      meta.className = "muted small";
+      const n = (s.decisions || []).filter((d) => !d.superseded).length;
+      const wrote = Object.values(s.later?.decisions || {}).some((t) => t && t.trim()) || (s.later?.overall || "").trim();
+      meta.textContent = [
+        new Date(s.startedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }),
+        s.completed ? "Completed" : "Not finished",
+        `${n} decision${n === 1 ? "" : "s"}`,
+        wrote ? "Reflection started" : "No reflection yet"
+      ].join(" · ");
+      info.append(title, meta);
+      const a = document.createElement("a");
+      a.className = "btn " + (wrote ? "btn-ghost" : "btn-primary");
+      a.href = `reflect.html?session=${encodeURIComponent(s.id)}`;
+      a.textContent = wrote ? "Edit reflection" : "Write reflection";
+      li.append(info, a);
+      list.append(li);
+    }
+    panel.hidden = false;
+  } catch {
+    // Not critical; the scenario list still works.
   }
 }
 

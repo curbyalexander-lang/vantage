@@ -11,6 +11,7 @@ import {
   ref, uploadBytesResumable, getDownloadURL, deleteObject
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-storage.js";
 import { randomCode } from "./participant.js";
+import { normalizeReflection, INFLUENCE_OPTIONS } from "./reflection-config.js";
 
 const $ = (id) => document.getElementById(id);
 const UNASSIGNED = "unassigned";   // pseudo-project for media uploaded before projects existed
@@ -237,7 +238,7 @@ window.addEventListener("beforeunload", (e) => {
 function normalizeScenario(source, items) {
   const ids = new Set(items.map((i) => i.id));
   const s = source ? structuredClone(source) : {};
-  const out = { start: ids.has(s.start) ? s.start : null, nodes: {} };
+  const out = { start: ids.has(s.start) ? s.start : null, nodes: {}, reflection: normalizeReflection(s.reflection) };
   for (const item of items) {
     const n = s.nodes?.[item.id] || {};
     out.nodes[item.id] = {
@@ -282,7 +283,92 @@ function buildEditor() {
   const startItem = items.find((i) => i.id === draft.start);
   const rest = items.filter((i) => i.id !== draft.start);
   for (const item of startItem ? [startItem, ...rest] : rest) list.append(buildNode(item));
+  buildReflectionSettings();
   updateWarnings();
+}
+
+/* Reflection questions asked in the headset (and prompts for the laptop reflection) */
+function buildReflectionSettings() {
+  const r = draft.reflection;
+  const box = $("reflection-fields");
+  box.replaceChildren();
+
+  const summary = () => {
+    const on = [r.confidence.on && "confidence", r.influence.on && "influence", r.afterChoice.on && "why", r.atEnding.on && "ending"].filter(Boolean);
+    $("reflection-summary").textContent = on.length ? `(${on.length} in the headset)` : "(none in the headset)";
+  };
+
+  const section = (label, hint, key) => {
+    const wrap = document.createElement("div");
+    wrap.className = "reflect-q" + (key && !r[key].on ? " off" : "");
+    const head = document.createElement("label");
+    head.className = "reflect-toggle";
+    if (key) {
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = r[key].on;
+      box.addEventListener("change", () => {
+        r[key].on = box.checked;
+        wrap.classList.toggle("off", !box.checked);
+        summary();
+        markDirty();
+      });
+      head.append(box, " ");
+    }
+    const strong = document.createElement("strong");
+    strong.textContent = label;
+    head.append(strong);
+    const small = document.createElement("span");
+    small.className = "muted small";
+    small.textContent = " " + hint;
+    head.append(small);
+    wrap.append(head);
+    box.append(wrap);
+    return wrap;
+  };
+
+  const input = (parent, value, onInput, placeholder = "") => {
+    const el = document.createElement("input");
+    el.type = "text";
+    el.maxLength = 200;
+    el.value = value;
+    el.placeholder = placeholder;
+    el.addEventListener("input", () => { onInput(el.value); markDirty(); });
+    parent.append(el);
+    return el;
+  };
+
+  const c = section("Confidence (1–5)", "After each choice, a quick tap.", "confidence");
+  input(c, r.confidence.question, (v) => { r.confidence.question = v; });
+
+  const inf = section("What influenced them", "After each choice, pick one of four options.", "influence");
+  input(inf, r.influence.question, (v) => { r.influence.question = v; });
+  const opts = document.createElement("div");
+  opts.className = "reflect-options";
+  for (let i = 0; i < INFLUENCE_OPTIONS; i++) {
+    input(opts, r.influence.options[i] || "", (v) => { r.influence.options[i] = v; }, `Option ${i + 1}`);
+  }
+  inf.append(opts);
+
+  const why = section("Written reflection after a choice", "Type or dictate with the Quest keyboard. Keep it to one short question.", "afterChoice");
+  input(why, r.afterChoice.prompt, (v) => { r.afterChoice.prompt = v; });
+
+  const end = section("Written reflection at an ending", "Shown with the ending's closing message.", "atEnding");
+  input(end, r.atEnding.prompt, (v) => { r.atEnding.prompt = v; });
+
+  const lap = section("Laptop reflection afterward", "Students see their path and answer these at length.", null);
+  const l1 = document.createElement("div");
+  l1.className = "small muted";
+  l1.textContent = "For each decision:";
+  lap.append(l1);
+  input(lap, r.laptop.decisionPrompt, (v) => { r.laptop.decisionPrompt = v; });
+  const l2 = document.createElement("div");
+  l2.className = "small muted";
+  l2.textContent = "For the whole scenario:";
+  lap.append(l2);
+  input(lap, r.laptop.overallPrompt, (v) => { r.laptop.overallPrompt = v; });
+
+  summary();
 }
 
 function buildNode(item) {
@@ -494,6 +580,12 @@ $("save-scenario-btn").addEventListener("click", async () => {
       n.endMessage = n.endMessage.trim();
       n.choices = n.choices.map((c) => ({ label: c.label.trim(), target: c.target }));
     }
+    const r = clean.reflection;
+    for (const k of ["confidence", "influence"]) r[k].question = r[k].question.trim();
+    r.influence.options = r.influence.options.map((o) => o.trim());
+    for (const k of ["afterChoice", "atEnding"]) r[k].prompt = r[k].prompt.trim();
+    r.laptop.decisionPrompt = r.laptop.decisionPrompt.trim();
+    r.laptop.overallPrompt = r.laptop.overallPrompt.trim();
     draftDirty = false;
     await updateDoc(doc(db, "projects", currentProjectId), { scenario: clean, updatedAt: serverTimestamp() });
     const warnings = scenarioWarnings().length;
@@ -1081,7 +1173,11 @@ function classCard(c) {
   del.className = "btn btn-danger";
   del.textContent = "Delete class";
   del.addEventListener("click", () => deleteClass(c, del));
-  actions.append(copy, toggle, del);
+  const exp = document.createElement("button");
+  exp.className = "btn btn-ghost";
+  exp.textContent = "Export responses (CSV)";
+  exp.addEventListener("click", () => exportClassCsv(c, exp));
+  actions.append(copy, exp, toggle, del);
   card.append(actions);
 
   // Scenarios included
@@ -1146,14 +1242,21 @@ function classCard(c) {
           tr.append(td);
         }
         const td = document.createElement("td");
+        const view = document.createElement("button");
+        const isOpen = detail.selected === p.id;
+        view.className = "btn btn-small " + (isOpen ? "btn-primary" : "btn-ghost");
+        view.textContent = isOpen ? "Hide responses" : "Responses";
+        view.addEventListener("click", () => isOpen ? closeResponses(c.code) : loadResponses(c.code, p.id));
+        td.append(view, " ");
         const rm = document.createElement("button");
         rm.className = "btn btn-ghost btn-small";
         rm.textContent = "Remove";
         rm.title = "Removes this sign-in. They can sign up again with a new PIN.";
         rm.addEventListener("click", async () => {
-          if (!confirm(`Remove ${p.name} from ${c.name}? They can sign up again with a new PIN.`)) return;
+          if (!confirm(`Remove ${p.name} from ${c.name}? This deletes their sign-in and all of their saved responses. They can sign up again with a new PIN. Export responses first if you need them.`)) return;
           rm.disabled = true;
           try {
+            await deleteParticipantSessions(c.code, p.id);
             await deleteDoc(doc(db, "classes", c.code, "participants", p.id));
             if (p.nameKey) await deleteDoc(doc(db, "classes", c.code, "names", p.nameKey));
             await loadParticipants(c.code);
@@ -1165,20 +1268,195 @@ function classCard(c) {
       }
       table.append(tbody);
       part.append(table);
+      const person = detail.participants.find((x) => x.id === detail.selected);
+      if (person) part.append(responsesView(person, detail));
     }
   }
   card.append(part);
   return card;
 }
 
+/* ---------- Responses (instructor review) ---------- */
+
+const sessionsPath = (code, pid) => collection(db, "classes", code, "participants", pid, "sessions");
+
+async function fetchSessions(code, pid) {
+  const snap = await getDocs(sessionsPath(code, pid));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+    .filter((s) => (s.decisions || []).length || (s.endings || []).length)
+    .sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
+}
+
+async function deleteParticipantSessions(code, pid) {
+  const snap = await getDocs(sessionsPath(code, pid));
+  for (const d of snap.docs) await deleteDoc(doc(db, "classes", code, "participants", pid, "sessions", d.id));
+}
+
+async function loadResponses(code, pid) {
+  const detail = classDetails.get(code);
+  if (!detail) return;
+  detail.selected = pid;
+  detail.sessions = null;
+  render();
+  try {
+    detail.sessions = await fetchSessions(code, pid);
+  } catch (e) {
+    detail.sessions = [];
+    alert("Couldn't load responses: " + e.message);
+  }
+  render();
+}
+
+function closeResponses(code) {
+  const detail = classDetails.get(code);
+  if (detail) { detail.selected = null; detail.sessions = null; }
+  render();
+}
+
+const fmtMs = (ms) => (ms ? new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—");
+
+function responsesView(person, detail) {
+  const wrap = document.createElement("div");
+  wrap.className = "responses";
+  const h = document.createElement("h4");
+  h.textContent = `Responses: ${person.name}`;
+  wrap.append(h);
+
+  if (!detail.sessions) {
+    const p = document.createElement("p");
+    p.className = "muted small";
+    p.textContent = "Loading…";
+    wrap.append(p);
+    return wrap;
+  }
+  if (!detail.sessions.length) {
+    const p = document.createElement("p");
+    p.className = "muted small";
+    p.textContent = "No responses yet.";
+    wrap.append(p);
+    return wrap;
+  }
+
+  for (const s of detail.sessions) {
+    const box = document.createElement("div");
+    box.className = "session";
+    const head = document.createElement("div");
+    head.className = "session-head";
+    const t = document.createElement("strong");
+    t.textContent = s.projectName;
+    const m = document.createElement("span");
+    m.className = "muted small";
+    m.textContent = ` ${fmtMs(s.startedAt)} · ${s.completed ? "Completed" : "Not finished"}`;
+    head.append(t, m);
+    box.append(head);
+
+    const table = document.createElement("table");
+    table.className = "people responses-table";
+    table.innerHTML = "<thead><tr><th>#</th><th>Decision point</th><th>Choice</th><th>Confidence</th><th>Influenced by</th><th>Headset reflection</th><th>Laptop reflection</th></tr></thead>";
+    const tbody = document.createElement("tbody");
+    let n = 0;
+    (s.decisions || []).forEach((d, i) => {
+      n += 1;
+      const tr = document.createElement("tr");
+      if (d.superseded) tr.className = "superseded";
+      const cells = [
+        String(n),
+        d.nodeTitle,
+        d.choice + (d.superseded ? " (went back and changed)" : ""),
+        d.confidence != null ? `${d.confidence}/5` : "—",
+        d.influence || "—",
+        d.reflection || "—",
+        (s.later?.decisions || {})[String(i)] || "—"
+      ];
+      for (const text of cells) {
+        const td = document.createElement("td");
+        td.textContent = text;
+        tr.append(td);
+      }
+      tbody.append(tr);
+    });
+    table.append(tbody);
+    box.append(table);
+
+    for (const e of s.endings || []) {
+      const p = document.createElement("p");
+      p.className = "small";
+      p.innerHTML = "<strong>Ending:</strong> ";
+      p.append(`${e.title}${e.reflection ? ` · “${e.reflection}”` : ""}`);
+      box.append(p);
+    }
+    if ((s.later?.overall || "").trim()) {
+      const p = document.createElement("p");
+      p.className = "small";
+      p.innerHTML = "<strong>Overall reflection:</strong> ";
+      p.append(s.later.overall);
+      box.append(p);
+    }
+    wrap.append(box);
+  }
+  return wrap;
+}
+
+/* ---------- CSV export ---------- */
+
+async function exportClassCsv(c, button) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = "Exporting…";
+  try {
+    const people = (await getDocs(collection(db, "classes", c.code, "participants"))).docs.map((d) => ({ id: d.id, ...d.data() }));
+    const header = ["Participant", "Scenario", "Session started", "Session completed", "Step", "Type", "Clip", "Question or message",
+      "Choice", "Led to", "Went back and changed", "Confidence (1-5)", "Influenced by", "Headset reflection", "Laptop reflection", "Time"];
+    const rows = [header];
+    const iso = (ms) => (ms ? new Date(ms).toISOString() : "");
+    for (const person of people.sort((a, b) => a.name.localeCompare(b.name))) {
+      for (const s of await fetchSessions(c.code, person.id)) {
+        const base = [person.name, s.projectName, iso(s.startedAt), s.completed ? "yes" : "no"];
+        const steps = [
+          ...(s.decisions || []).map((d, i) => ({ at: d.at, row: ["Decision", d.nodeTitle, d.prompt, d.choice, d.targetTitle,
+            d.superseded ? "yes" : "no", d.confidence ?? "", d.influence ?? "", d.reflection || "", (s.later?.decisions || {})[String(i)] || "", iso(d.at)] })),
+          ...(s.endings || []).map((e) => ({ at: e.at, row: ["Ending", e.title, e.message, "", "", "", "", "", e.reflection || "", "", iso(e.at)] }))
+        ].sort((a, b) => a.at - b.at);
+        steps.forEach((st, k) => rows.push([...base, k + 1, ...st.row]));
+        if ((s.later?.overall || "").trim()) {
+          rows.push([...base, steps.length + 1, "Overall reflection", "", "", "", "", "", "", "", "", s.later.overall, ""]);
+        }
+      }
+    }
+    const csv = rows.map((r) => r.map(csvCell).join(",")).join("\r\n");
+    const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${c.code}-responses-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    if (rows.length === 1) alert("No responses yet. The file has only the column headings.");
+  } catch (e) {
+    alert("Export failed: " + e.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+function csvCell(v) {
+  const s = String(v ?? "");
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
 async function loadParticipants(code) {
-  classDetails.set(code, { participants: classDetails.get(code)?.participants || null, loading: true });
+  const prev = classDetails.get(code) || {};
+  classDetails.set(code, { ...prev, participants: prev.participants || null, loading: true });
   render();
   try {
     const snap = await getDocs(collection(db, "classes", code, "participants"));
     const people = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
       .sort((a, b) => a.name.localeCompare(b.name));
-    classDetails.set(code, { participants: people, loading: false });
+    const keep = classDetails.get(code) || {};
+    const selected = people.some((x) => x.id === keep.selected) ? keep.selected : null;
+    classDetails.set(code, { participants: people, loading: false, selected, sessions: selected ? keep.sessions : null });
   } catch (e) {
     classDetails.set(code, { participants: null, loading: false });
     alert("Couldn't load participants: " + e.message);
@@ -1187,9 +1465,12 @@ async function loadParticipants(code) {
 }
 
 async function deleteClass(c, button) {
-  if (!confirm(`Delete "${c.name}" (${c.code})? Students will no longer be able to sign in with this code, and their sign-ins are removed. This can't be undone.`)) return;
+  if (!confirm(`Delete "${c.name}" (${c.code})? Students will no longer be able to sign in with this code, and all of their sign-ins and responses are deleted. Export responses first if you need them. This can't be undone.`)) return;
   button.disabled = true;
   try {
+    for (const pd of (await getDocs(collection(db, "classes", c.code, "participants"))).docs) {
+      await deleteParticipantSessions(c.code, pd.id);
+    }
     for (const sub of ["participants", "names"]) {
       const snap = await getDocs(collection(db, "classes", c.code, sub));
       for (const d of snap.docs) await deleteDoc(doc(db, "classes", c.code, sub, d.id));

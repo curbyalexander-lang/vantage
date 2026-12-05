@@ -1,5 +1,5 @@
-// A floating panel for decisions, drawn with canvas textures so it works
-// both on a flat screen (mouse) and inside the headset (controller rays).
+// A floating panel for decisions and reflections, drawn with canvas textures so it
+// works both on a flat screen (mouse) and inside the headset (controller rays).
 import * as THREE from "three";
 
 const PX = 640;                 // canvas pixels per metre
@@ -7,17 +7,23 @@ const WIDTH = 1.6;              // panel width in metres
 const PAD = 0.07;
 const FONT = 'system-ui, -apple-system, "Segoe UI", Arial, sans-serif';
 const ACCENT = "#4d1979";
+const TEXT_LINE = 54;           // px
+const BOX_LINE = 44;            // px
+const BOX_MAX_LINES = 6;
 
 function wrap(ctx, text, maxWidth, maxLines = Infinity) {
-  const words = String(text).split(/\s+/).filter(Boolean);
   const lines = [];
-  let line = "";
-  for (const word of words) {
-    const test = line ? `${line} ${word}` : word;
-    if (ctx.measureText(test).width <= maxWidth || !line) line = test;
-    else { lines.push(line); line = word; }
+  for (const para of String(text).split("\n")) {
+    const words = para.split(/\s+/).filter(Boolean);
+    if (!words.length) { lines.push(""); continue; }
+    let line = "";
+    for (const word of words) {
+      const test = line ? `${line} ${word}` : word;
+      if (ctx.measureText(test).width <= maxWidth || !line) line = test;
+      else { lines.push(line); line = word; }
+    }
+    if (line) lines.push(line);
   }
-  if (line) lines.push(line);
   if (lines.length > maxLines) {
     const kept = lines.slice(0, maxLines);
     let last = kept[maxLines - 1];
@@ -40,17 +46,22 @@ function canvasPlane(wM, hM) {
   return { mesh, canvas, ctx: canvas.getContext("2d"), texture };
 }
 
+const STYLES = {
+  choice:    { font: `500 34px ${FONT}`, lineH: 42, align: "left",   maxLines: 2, height: (n) => (n > 1 ? 0.2 : 0.14) },
+  key:       { font: `600 44px ${FONT}`, lineH: 48, align: "center", maxLines: 1, height: () => 0.15 },
+  secondary: { font: `500 28px ${FONT}`, lineH: 34, align: "center", maxLines: 1, height: () => 0.1 }
+};
+
 class Button {
   constructor(label, wM, style, onSelect) {
     this.onSelect = onSelect;
-    this.style = style;           // "choice" | "secondary"
+    this.style = style;
     this.hover = null;
-    const font = style === "choice" ? `500 34px ${FONT}` : `500 28px ${FONT}`;
+    const s = STYLES[style];
     const measure = document.createElement("canvas").getContext("2d");
-    measure.font = font;
-    this.lines = wrap(measure, label, wM * PX - 56, style === "choice" ? 2 : 1);
-    this.height = style === "choice" ? (this.lines.length > 1 ? 0.2 : 0.14) : 0.1;
-    this.font = font;
+    measure.font = s.font;
+    this.lines = wrap(measure, label, wM * PX - 56, s.maxLines);
+    this.height = s.height(this.lines.length);
     Object.assign(this, canvasPlane(wM, this.height));
     this.mesh.userData.button = this;
     this.setHover(false);
@@ -59,34 +70,32 @@ class Button {
   setHover(on) {
     if (this.hover === on) return;
     this.hover = on;
+    const s = STYLES[this.style];
     const { ctx, canvas } = this;
     const w = canvas.width, h = canvas.height;
     ctx.clearRect(0, 0, w, h);
     ctx.beginPath();
     ctx.roundRect(3, 3, w - 6, h - 6, 18);
-    if (this.style === "choice") {
-      ctx.fillStyle = on ? ACCENT : "#ffffff";
+    ctx.lineWidth = 3;
+    if (this.style === "secondary") {
+      ctx.fillStyle = on ? "#e9e2f0" : "rgba(255,255,255,0)";
       ctx.fill();
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = on ? ACCENT : "#c9c2d1";
-      ctx.stroke();
-      ctx.fillStyle = on ? "#ffffff" : "#1a1a1a";
-    } else {
-      ctx.fillStyle = on ? "#e9e2f0" : "rgba(255,255,255,0.0)";
-      ctx.fill();
-      ctx.lineWidth = 3;
       ctx.strokeStyle = on ? ACCENT : "#9a9a9a";
       ctx.stroke();
       ctx.fillStyle = on ? ACCENT : "#333333";
+    } else {
+      ctx.fillStyle = on ? ACCENT : "#ffffff";
+      ctx.fill();
+      ctx.strokeStyle = on ? ACCENT : "#c9c2d1";
+      ctx.stroke();
+      ctx.fillStyle = on ? "#ffffff" : "#1a1a1a";
     }
-    ctx.font = this.font;
+    ctx.font = s.font;
     ctx.textBaseline = "middle";
-    ctx.textAlign = this.style === "choice" ? "left" : "center";
-    const lineH = this.style === "choice" ? 42 : 34;
-    const top = h / 2 - ((this.lines.length - 1) * lineH) / 2;
-    this.lines.forEach((line, i) => {
-      ctx.fillText(line, this.style === "choice" ? 28 : w / 2, top + i * lineH);
-    });
+    ctx.textAlign = s.align;
+    const top = h / 2 - ((this.lines.length - 1) * s.lineH) / 2;
+    const x = s.align === "left" ? 28 : w / 2;
+    this.lines.forEach((line, i) => ctx.fillText(line, x, top + i * s.lineH));
     this.texture.needsUpdate = true;
   }
 
@@ -109,79 +118,136 @@ export class Panel {
 
   /**
    * @param {object} opts
-   * @param {string} opts.title    small heading, e.g. "Decision"
-   * @param {string} opts.text     the question or message
-   * @param {{label:string,onSelect:Function}[]} opts.choices  large buttons
-   * @param {{label:string,onSelect:Function}[]} opts.footer   small buttons in a row
+   * @param {string} [opts.title]      small heading, e.g. "Decision"
+   * @param {string} [opts.text]       question or message ("\n" starts a new paragraph)
+   * @param {{text:string, placeholder:string}} [opts.box]  read-back area for typed text
+   * @param {{label,onSelect}[]} [opts.row]        equal buttons in one row (e.g. 1–5)
+   * @param {[string,string]} [opts.rowCaption]    small labels under the row's ends
+   * @param {{label,onSelect}[]} [opts.choices]    large stacked buttons
+   * @param {{label,onSelect}[]} [opts.footer]     small buttons in a row
+   * @param {THREE.Camera|null} camera  pass a camera to place the panel in front of it;
+   *                                     pass null to keep the panel where it is
    */
-  show({ title = "", text = "", choices = [], footer = [] }, camera) {
+  show(opts, camera) {
+    const { title = "", text = "", box = null, row = [], rowCaption = null, choices = [], footer = [] } = opts;
     this.clear();
     const innerW = WIDTH - PAD * 2;
-
-    // Measure the text block
     const measure = document.createElement("canvas").getContext("2d");
+
     measure.font = `600 40px ${FONT}`;
     const textLines = text ? wrap(measure, text, innerW * PX) : [];
-    const titleH = title ? 0.07 : 0;
-    const textH = textLines.length * (54 / PX);
 
+    let boxLines = [];
+    let boxIsPlaceholder = false;
+    if (box) {
+      measure.font = `400 32px ${FONT}`;
+      const content = (box.text || "").trim();
+      boxIsPlaceholder = !content;
+      boxLines = wrap(measure, content || box.placeholder || "", innerW * PX - 48);
+      if (boxLines.length > BOX_MAX_LINES) boxLines = ["…", ...boxLines.slice(-(BOX_MAX_LINES - 1))];
+      while (boxLines.length < 2) boxLines.push("");
+    }
+
+    const rowButtons = row.map((r) => new Button(r.label, (innerW - 0.03 * (row.length - 1)) / row.length, "key", r.onSelect));
     const choiceButtons = choices.map((c) => new Button(c.label, innerW, "choice", c.onSelect));
     const footerW = footer.length ? Math.min(0.45, (innerW - 0.04 * (footer.length - 1)) / footer.length) : 0;
     const footerButtons = footer.map((f) => new Button(f.label, footerW, "secondary", f.onSelect));
 
+    // Layout (metres, measured down from the top edge)
     const gap = 0.03;
+    const titleH = title ? 0.07 : 0;
+    const textH = (textLines.length * TEXT_LINE) / PX;
+    const boxH = box ? (boxLines.length * BOX_LINE + 48) / PX : 0;
+    const rowH = rowButtons.length ? 0.15 + (rowCaption ? 0.06 : 0) : 0;
     const choicesH = choiceButtons.reduce((s, b) => s + b.height + gap, 0);
-    const footerH = footerButtons.length ? 0.1 + 0.03 : 0;
-    const height = PAD + titleH + textH + 0.05 + choicesH + footerH + PAD;
+    const footerH = footerButtons.length ? 0.1 + 0.02 : 0;
 
-    // Background with title and text
+    let y = PAD;
+    const titleY = y;            y += titleH;
+    const textY = y;             y += textH;
+    const boxY = box ? (y += 0.04) : y;      y += boxH;
+    const rowY = rowButtons.length ? (y += 0.05) : y;  y += rowH;
+    const choicesY = choiceButtons.length ? (y += 0.05) : y;  y += choicesH;
+    const footerY = footerButtons.length ? (y += 0.02) : y;   y += footerH;
+    const height = y + PAD;
+
+    // Background: title, text, read-back box, row caption
     const bg = canvasPlane(WIDTH, height);
     const { ctx, canvas } = bg;
     ctx.beginPath();
     ctx.roundRect(0, 0, canvas.width, canvas.height, 28);
-    ctx.fillStyle = "rgba(246, 244, 248, 0.96)";
+    ctx.fillStyle = "rgba(246, 244, 248, 0.97)";
     ctx.fill();
-    let y = PAD * PX;
+    ctx.textBaseline = "top";
+    const left = PAD * PX;
     if (title) {
       ctx.font = `700 26px ${FONT}`;
       ctx.fillStyle = ACCENT;
-      ctx.textBaseline = "top";
-      ctx.fillText(title.toUpperCase(), PAD * PX, y);
-      y += titleH * PX;
+      ctx.fillText(title.toUpperCase(), left, titleY * PX);
     }
     ctx.font = `600 40px ${FONT}`;
     ctx.fillStyle = "#1a1a1a";
-    ctx.textBaseline = "top";
-    for (const line of textLines) { ctx.fillText(line, PAD * PX, y); y += 54; }
+    textLines.forEach((line, i) => ctx.fillText(line, left, textY * PX + i * TEXT_LINE));
+    if (box) {
+      ctx.beginPath();
+      ctx.roundRect(left, boxY * PX, innerW * PX, boxH * PX, 16);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#cfc8d6";
+      ctx.stroke();
+      ctx.font = `${boxIsPlaceholder ? "italic 400" : "400"} 32px ${FONT}`;
+      ctx.fillStyle = boxIsPlaceholder ? "#8a8a8a" : "#1a1a1a";
+      boxLines.forEach((line, i) => ctx.fillText(line, left + 24, boxY * PX + 24 + i * BOX_LINE));
+    }
+    if (rowCaption) {
+      ctx.font = `400 26px ${FONT}`;
+      ctx.fillStyle = "#555555";
+      const capY = (rowY + 0.15 + 0.015) * PX;
+      ctx.textAlign = "left";
+      ctx.fillText(rowCaption[0], left, capY);
+      ctx.textAlign = "right";
+      ctx.fillText(rowCaption[1], left + innerW * PX, capY);
+      ctx.textAlign = "left";
+    }
     bg.texture.needsUpdate = true;
     bg.mesh.renderOrder = 9;
     this.background = bg;
     this.group.add(bg.mesh);
 
-    // Place buttons (plane origin is its centre; y runs up from panel centre)
-    let cursor = height / 2 - PAD - titleH - textH - 0.05;
+    // Buttons. Plane origins are centres; convert "down from top" to "up from panel centre".
+    const toY = (top, h) => height / 2 - top - h / 2;
+    let x = -innerW / 2;
+    for (const b of rowButtons) {
+      const w = (innerW - 0.03 * (rowButtons.length - 1)) / rowButtons.length;
+      b.mesh.position.set(x + w / 2, toY(rowY, b.height), 0.005);
+      x += w + 0.03;
+      this.group.add(b.mesh);
+    }
+    let cy = choicesY;
     for (const b of choiceButtons) {
-      b.mesh.position.set(0, cursor - b.height / 2, 0.005);
-      cursor -= b.height + gap;
+      b.mesh.position.set(0, toY(cy, b.height), 0.005);
+      cy += b.height + gap;
       this.group.add(b.mesh);
     }
     if (footerButtons.length) {
-      cursor -= 0.01;
       const rowW = footerButtons.length * footerW + (footerButtons.length - 1) * 0.04;
-      let x = -rowW / 2 + footerW / 2;
+      let fx = -rowW / 2 + footerW / 2;
       for (const b of footerButtons) {
-        b.mesh.position.set(x, cursor - 0.05, 0.005);
-        x += footerW + 0.04;
+        b.mesh.position.set(fx, toY(footerY, b.height), 0.005);
+        fx += footerW + 0.04;
         this.group.add(b.mesh);
       }
     }
 
-    this.buttons = [...choiceButtons, ...footerButtons];
+    this.buttons = [...rowButtons, ...choiceButtons, ...footerButtons];
+    const wasVisible = this.group.visible;
     this.group.visible = true;
-    if (camera) this.placeInFront(camera);
+    if (camera || !wasVisible) this.placeInFront(camera);
   }
 
   placeInFront(camera) {
+    if (!camera) return;
     const pos = new THREE.Vector3();
     const dir = new THREE.Vector3();
     camera.getWorldPosition(pos);
@@ -197,6 +263,7 @@ export class Panel {
   /** Returns { button, distance } for the first button the ray hits, or null. */
   hitTest(raycaster) {
     if (!this.visible || !this.buttons.length) return null;
+    this.group.updateMatrixWorld(true);   // the panel may have been rebuilt since the last frame
     const hit = raycaster.intersectObjects(this.buttons.map((b) => b.mesh), false)[0];
     return hit ? { button: hit.object.userData.button, distance: hit.distance } : null;
   }
