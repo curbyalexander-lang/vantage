@@ -21,6 +21,10 @@ let mediaLoaded = false;
 let currentProjectId = null;   // from the URL hash
 let selected = null;           // file chosen for upload
 let activeTask = null;         // current resumable upload, for Cancel
+let draft = null;              // scenario being edited
+let draftDirty = false;
+let editorKey = "";            // what the scenario editor was last built from
+let editorItems = [];
 
 const isAdmin = (user = currentUser) =>
   !!user && ADMIN_EMAILS.map((e) => e.toLowerCase()).includes((user.email || "").toLowerCase());
@@ -81,6 +85,13 @@ function route() {
   const m = location.hash.match(/^#\/project\/(.+)$/);
   const next = m ? decodeURIComponent(m[1]) : null;
   if (next !== currentProjectId) {
+    if (draftDirty && !confirm("You have unsaved scenario changes. Leave without saving?")) {
+      location.hash = `#/project/${encodeURIComponent(currentProjectId)}`;
+      return;
+    }
+    draftDirty = false;
+    draft = null;
+    editorKey = "";
     currentProjectId = next;
     $("edit-project-form").hidden = true;
     if (!activeTask) resetUploadForm();
@@ -184,7 +195,296 @@ function renderProject(project) {
   const list = $("media-list");
   list.replaceChildren();
   for (const item of items) list.append(mediaCard(item, admin));
+
+  const playable = real && project.scenario?.start && items.some((m) => m.id === project.scenario.start);
+  $("play-scenario-link").hidden = !playable;
+  $("play-scenario-link").href = `viewer.html?project=${encodeURIComponent(project.id)}`;
+
+  renderScenarioEditor(project, items);
 }
+
+/* ============ Scenario editor ============ */
+// Saved on the project document as:
+// scenario: { start: mediaId, nodes: { [mediaId]: { type: "decision"|"end", prompt, choices: [{label, target}], endMessage } } }
+
+const MAX_CHOICES = 4;
+
+window.addEventListener("beforeunload", (e) => {
+  if (draftDirty) { e.preventDefault(); e.returnValue = ""; }
+});
+
+function normalizeScenario(source, items) {
+  const ids = new Set(items.map((i) => i.id));
+  const s = source ? structuredClone(source) : {};
+  const out = { start: ids.has(s.start) ? s.start : null, nodes: {} };
+  for (const item of items) {
+    const n = s.nodes?.[item.id] || {};
+    out.nodes[item.id] = {
+      type: n.type === "decision" ? "decision" : "end",
+      prompt: n.prompt || "",
+      choices: Array.isArray(n.choices) ? n.choices.map((c) => ({ label: c.label || "", target: c.target || "" })) : [],
+      endMessage: n.endMessage || ""
+    };
+  }
+  return out;
+}
+
+function renderScenarioEditor(project, items) {
+  const show = isAdmin() && project.id !== UNASSIGNED && items.length > 0;
+  $("scenario-panel").hidden = !show;
+  if (!show) return;
+
+  // Oldest first reads like a storyboard.
+  const ordered = [...items].reverse();
+  const key = project.id + "|" + ordered.map((i) => `${i.id}:${i.title}`).join(",") + "|" + JSON.stringify(project.scenario || null);
+  if (key === editorKey) return;           // nothing changed underneath us
+  editorKey = key;
+  editorItems = ordered;
+  draft = normalizeScenario(draftDirty ? draft : project.scenario, ordered);
+  buildEditor();
+}
+
+function buildEditor() {
+  const items = editorItems;
+  const start = $("start-select");
+  start.replaceChildren(new Option("— Choose the first clip —", ""));
+  for (const i of items) start.append(new Option(i.title, i.id));
+  start.value = draft.start || "";
+  start.onchange = () => {
+    draft.start = start.value || null;
+    markDirty();
+    buildEditor();
+  };
+
+  const list = $("node-list");
+  list.replaceChildren();
+  const startItem = items.find((i) => i.id === draft.start);
+  const rest = items.filter((i) => i.id !== draft.start);
+  for (const item of startItem ? [startItem, ...rest] : rest) list.append(buildNode(item));
+  updateWarnings();
+}
+
+function buildNode(item) {
+  const node = draft.nodes[item.id];
+  const el = document.createElement("div");
+  el.className = "node" + (item.id === draft.start ? " node-start" : "");
+  el.dataset.id = item.id;
+
+  // Header
+  const head = document.createElement("div");
+  head.className = "node-head";
+  const thumb = document.createElement(item.thumbUrl ? "img" : "div");
+  thumb.className = "node-thumb";
+  if (item.thumbUrl) { thumb.src = item.thumbUrl; thumb.alt = ""; }
+  const titleWrap = document.createElement("div");
+  const title = document.createElement("strong");
+  title.textContent = item.title;
+  const meta = document.createElement("div");
+  meta.className = "muted small";
+  meta.textContent = item.kind === "video" ? `Video${item.duration ? " · " + fmtTime(item.duration) : ""}` : "Photo";
+  titleWrap.append(title, meta);
+  head.append(thumb, titleWrap);
+  if (item.id === draft.start) {
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = "Start";
+    head.append(badge);
+  }
+  el.append(head);
+
+  // Decision or end
+  const typeRow = document.createElement("div");
+  typeRow.className = "node-type";
+  const lead = document.createElement("span");
+  lead.className = "small muted";
+  lead.textContent = item.kind === "video" ? "When this clip ends:" : "On this photo:";
+  typeRow.append(lead);
+  for (const [value, text] of [["decision", "Show a decision"], ["end", "End the scenario"]]) {
+    const label = document.createElement("label");
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = `type-${item.id}`;
+    radio.value = value;
+    radio.checked = node.type === value;
+    radio.addEventListener("change", () => {
+      node.type = value;
+      if (value === "decision" && !node.choices.length) node.choices.push({ label: "", target: "" }, { label: "", target: "" });
+      markDirty();
+      el.replaceWith(buildNode(item));
+      updateWarnings();
+    });
+    label.append(radio, " " + text);
+    typeRow.append(label);
+  }
+  el.append(typeRow);
+
+  if (node.type === "decision") {
+    const prompt = textField("Question", node.prompt, "e.g. The parent says the goals aren't ambitious enough. What do you do?", (v) => { node.prompt = v; });
+    el.append(prompt);
+
+    const choicesWrap = document.createElement("div");
+    choicesWrap.className = "choices";
+    node.choices.forEach((choice, idx) => {
+      const row = document.createElement("div");
+      row.className = "choice-row";
+
+      const label = document.createElement("input");
+      label.type = "text";
+      label.maxLength = 120;
+      label.placeholder = `Choice ${idx + 1}`;
+      label.value = choice.label;
+      label.addEventListener("input", () => { choice.label = label.value; markDirty(); updateWarnings(); });
+
+      const arrow = document.createElement("span");
+      arrow.className = "muted";
+      arrow.textContent = "→";
+
+      const target = document.createElement("select");
+      target.append(new Option("— Go to clip —", ""));
+      for (const i of editorItems) target.append(new Option(i.id === item.id ? `${i.title} (this clip again)` : i.title, i.id));
+      if (choice.target && !editorItems.some((i) => i.id === choice.target)) {
+        target.append(new Option("(deleted clip)", choice.target));
+      }
+      target.value = choice.target;
+      target.addEventListener("change", () => { choice.target = target.value; markDirty(); updateWarnings(); });
+
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "btn btn-ghost btn-icon";
+      remove.title = "Remove choice";
+      remove.setAttribute("aria-label", "Remove choice");
+      remove.textContent = "×";
+      remove.addEventListener("click", () => {
+        node.choices.splice(idx, 1);
+        markDirty();
+        el.replaceWith(buildNode(item));
+        updateWarnings();
+      });
+
+      row.append(label, arrow, target, remove);
+      choicesWrap.append(row);
+    });
+    el.append(choicesWrap);
+
+    if (node.choices.length < MAX_CHOICES) {
+      const add = document.createElement("button");
+      add.type = "button";
+      add.className = "btn btn-ghost";
+      add.textContent = "+ Add choice";
+      add.addEventListener("click", () => {
+        node.choices.push({ label: "", target: "" });
+        markDirty();
+        const fresh = buildNode(item);
+        el.replaceWith(fresh);
+        fresh.querySelectorAll(".choice-row input")[node.choices.length - 1]?.focus();
+        updateWarnings();
+      });
+      el.append(add);
+    }
+  } else {
+    el.append(textField("Closing message (optional)", node.endMessage, "e.g. This is one way the meeting can end. Reflect on what led here.", (v) => { node.endMessage = v; }));
+  }
+  return el;
+}
+
+function textField(labelText, value, placeholder, onInput) {
+  const label = document.createElement("label");
+  label.className = "field";
+  label.textContent = labelText;
+  const input = document.createElement("textarea");
+  input.rows = 2;
+  input.maxLength = 500;
+  input.placeholder = placeholder;
+  input.value = value;
+  input.addEventListener("input", () => { onInput(input.value); markDirty(); });
+  label.append(input);
+  return label;
+}
+
+function scenarioWarnings() {
+  const items = editorItems;
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const warnings = [];
+  if (!draft.start) warnings.push("Choose the clip the scenario starts with.");
+
+  for (const item of items) {
+    const n = draft.nodes[item.id];
+    if (n.type !== "decision") continue;
+    if (!n.choices.length) warnings.push(`"${item.title}" shows a decision but has no choices.`);
+    n.choices.forEach((c, i) => {
+      if (!c.label.trim()) warnings.push(`"${item.title}": choice ${i + 1} needs text.`);
+      if (!byId.has(c.target)) warnings.push(`"${item.title}": choice ${i + 1} needs a clip to go to.`);
+    });
+  }
+
+  if (draft.start) {
+    const seen = new Set([draft.start]);
+    const queue = [draft.start];
+    while (queue.length) {
+      const n = draft.nodes[queue.shift()];
+      if (n?.type !== "decision") continue;
+      for (const c of n.choices) {
+        if (byId.has(c.target) && c.label.trim() && !seen.has(c.target)) { seen.add(c.target); queue.push(c.target); }
+      }
+    }
+    const unreachable = items.filter((i) => !seen.has(i.id)).map((i) => `"${i.title}"`);
+    if (unreachable.length) warnings.push(`Not reachable from the start yet: ${unreachable.join(", ")}.`);
+  }
+  return warnings;
+}
+
+function updateWarnings() {
+  const list = $("scenario-warnings");
+  list.replaceChildren();
+  const warnings = scenarioWarnings();
+  if (!warnings.length) {
+    const li = document.createElement("li");
+    li.className = "ok";
+    li.textContent = "Every clip is connected and every choice has a destination.";
+    list.append(li);
+    return;
+  }
+  for (const w of warnings) {
+    const li = document.createElement("li");
+    li.textContent = w;
+    list.append(li);
+  }
+}
+
+function markDirty() {
+  draftDirty = true;
+  $("save-scenario-btn").disabled = false;
+  const s = $("scenario-status");
+  s.textContent = "Unsaved changes. Play scenario uses the last saved version.";
+  s.className = "status warn";
+}
+
+$("save-scenario-btn").addEventListener("click", async () => {
+  if (!isAdmin() || !draft || !currentProjectId || currentProjectId === UNASSIGNED) return;
+  const btn = $("save-scenario-btn");
+  const s = $("scenario-status");
+  btn.disabled = true;
+  s.textContent = "Saving…";
+  s.className = "status";
+  try {
+    const clean = structuredClone(draft);
+    for (const n of Object.values(clean.nodes)) {
+      n.prompt = n.prompt.trim();
+      n.endMessage = n.endMessage.trim();
+      n.choices = n.choices.map((c) => ({ label: c.label.trim(), target: c.target }));
+    }
+    draftDirty = false;
+    await updateDoc(doc(db, "projects", currentProjectId), { scenario: clean, updatedAt: serverTimestamp() });
+    const warnings = scenarioWarnings().length;
+    s.textContent = warnings ? `Saved. ${warnings} item${warnings === 1 ? "" : "s"} above still need attention.` : "Saved.";
+    s.className = "status ok";
+  } catch (err) {
+    draftDirty = true;
+    btn.disabled = false;
+    s.textContent = "Couldn't save: " + err.message;
+    s.className = "status error";
+  }
+});
 
 function mediaCard(item, admin) {
   const li = document.createElement("li");
