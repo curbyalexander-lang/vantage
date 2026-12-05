@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Join · 360 Case Studies</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body class="join-body">
+  <header class="topbar">
+    <h1>360 Case Studies</h1>
+    <div class="auth-area">
+      <span id="who" class="muted"></span>
+      <button id="sign-out-btn" class="btn btn-ghost" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <div id="config-banner" class="banner" hidden>
+    Firebase isn't connected yet. Paste your project's config into <code>js/firebase-config.js</code> (see README).
+  </div>
+
+  <main class="join-main">
+    <!-- Step 1: class code -->
+    <form id="code-step" class="panel" novalidate>
+      <h2>Join your class</h2>
+      <label class="field big">Class code
+        <input type="text" id="code-input" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="e.g. K7MPQ4">
+      </label>
+      <button type="submit" class="btn btn-primary btn-big">Next</button>
+      <p id="code-status" class="status" role="status"></p>
+    </form>
+
+    <!-- Step 2: name + PIN -->
+    <form id="name-step" class="panel" novalidate hidden>
+      <p class="muted small" id="class-label"></p>
+      <h2>Sign in</h2>
+      <label class="field big">Your name
+        <input type="text" id="name-input" maxlength="60" autocomplete="off" placeholder="First name and last initial">
+      </label>
+      <label class="field big">4-digit PIN
+        <input type="password" id="pin-input" inputmode="numeric" autocomplete="off" placeholder="••••">
+      </label>
+      <p class="muted small">First time? Choose any 4 digits you'll remember. Next time, use the same name and PIN to pick up where you left off.</p>
+      <div class="actions">
+        <button type="submit" class="btn btn-primary btn-big">Sign in</button>
+        <button type="button" id="back-to-code" class="btn btn-ghost btn-big">Back</button>
+      </div>
+      <p id="name-status" class="status" role="status"></p>
+    </form>
+
+    <!-- Step 3: scenarios -->
+    <section id="home-step" hidden>
+      <div class="panel">
+        <p class="muted small" id="home-class"></p>
+        <h2 id="home-greeting"></h2>
+        <p class="muted">Choose a scenario, then press <strong>Enter VR</strong>.</p>
+      </div>
+      <p id="home-message" class="muted" hidden></p>
+      <ul id="scenario-list" class="grid"></ul>
+    </section>
+  </main>
+
+  <script type="module" src="js/join.js"></script>
+</body>
+</html>

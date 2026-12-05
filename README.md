@@ -1,6 +1,27 @@
-# VR Case Study Platform: Stage 3 (branching scenarios)
+# VR Case Study Platform: Stage 4 (participant sign-in)
 
-## Branching (new in Stage 3)
+## Participant sign-in (new in Stage 4)
+
+**Instructors:** click **Classes** in the top bar.
+1. **New class:** give it a name and tick the scenarios it includes. The app creates a 6-character class code. Codes leave out 0/O and 1/I, so they're easy to read aloud.
+2. Give students the code and the join address shown at the top of the page (`…/join.html`). **Copy join link** gives a link with the code already filled in.
+3. **Close class** stops new sign-ins, and **Reopen class** allows them again. **Show participants** lists who has signed in, with first and last sign-in times. **Remove** deletes a student's sign-in so they can sign up again with a new PIN (use this if someone forgets their PIN).
+4. You can tick or untick scenarios at any time; students see the change the next time they open their list.
+
+**Students:** open `join.html` in the Quest Browser.
+1. Enter the class code.
+2. Enter their name (first name and last initial) and a 4-digit PIN. The first time, any 4 digits create their sign-in. After that, the same name and PIN sign them back in.
+3. They see their class's scenarios and press **Start**, then **Enter VR**.
+
+Sign-in happens on the regular browser page before entering VR, so students use the normal Quest keyboard. Because headsets are shared, a sign-in ends after **3 hours without use**. There's also a **Sign out** button at the top right; remind students to use it when they finish.
+
+**How the PIN is handled:** the PIN is never stored. The student's ID is a scrambled combination (a SHA-256 hash) of class code + name + PIN. Two students can't sign up under the same name in a class. A 4-digit PIN prevents mix-ups and casual impersonation, but it isn't strong security. Anyone who knows the class code and a student's name could guess PINs, so don't treat it as protection for sensitive data.
+
+**Updating from Stage 3:** paste the new `firestore.rules` into Firestore > Rules (replace the email again) and Publish. It adds the `classes` collection. There are no new Firebase services to turn on.
+
+---
+
+## Stage 3: branching
 
 Each project page has a **Scenario** section (instructors only):
 
@@ -39,8 +60,9 @@ It supports 360° and 180° media, in mono or stereo (top/bottom or side-by-side
 
 | File | What it does |
 | --- | --- |
-| `index.html`, `js/library.js` | Projects, upload and media library |
-| `viewer.html`, `js/viewer.js` | WebXR viewer (three.js) |
+| `index.html`, `js/library.js` | Instructor pages: projects, upload, scenario editor, classes |
+| `join.html`, `js/join.js`, `js/participant.js` | Student sign-in (class code + name + PIN) and scenario list |
+| `viewer.html`, `js/viewer.js`, `js/vr-panel.js` | WebXR viewer and scenario player (three.js) |
 | `js/firebase-config.js` | **Your Firebase config and instructor email list** |
 | `js/firebase.js` | Connects to Firebase; shared helpers |
 | `css/styles.css` | Styles |
@@ -85,6 +107,8 @@ It supports 360° and 180° media, in mono or stereo (top/bottom or side-by-side
 ## Data stored
 
 **Projects** (Firestore `projects` collection): `name`, `description`, `createdBy`, `createdAt`, `updatedAt`.
+
+**Classes** (Firestore `classes/{CODE}`): `name`, `projectIds`, `active`, `createdBy`, `createdAt`. Subcollections: `participants/{id}` (`name`, `nameKey`, `createdAt`, `lastSeen`) and `names/{nameKey}` (`name`, `createdAt`).
 
 **Media** (Firestore `media` collection): `projectId`, `title`, `notes`, `kind` (image/video), `projection` (360/180), `stereo` (mono/top-bottom/left-right), `contentType`, `fileName`, `size`, `width`, `height`, `duration`, `storagePath`, `url`, `thumbPath`, `thumbUrl`, `uploadedBy`, `uploadedByUid`, `createdAt`.
 

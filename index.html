@@ -9,6 +9,10 @@
 <body>
   <header class="topbar">
     <h1><a href="#" class="home-link">360 Case Studies</a></h1>
+    <nav id="admin-nav" class="admin-nav" hidden>
+      <a href="#" id="nav-projects">Projects</a>
+      <a href="#/classes" id="nav-classes">Classes</a>
+    </nav>
     <div class="auth-area">
       <span id="user-label" class="muted"></span>
       <button id="sign-in-btn" class="btn">Instructor sign in</button>
@@ -155,6 +159,35 @@
         <ul id="scenario-warnings" class="warnings"></ul>
         <div id="node-list" class="node-list"></div>
         <p id="scenario-status" class="status" role="status"></p>
+      </div>
+    </section>
+
+    <!-- ===== Classes (instructors) ===== -->
+    <section id="classes-view" hidden>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Classes</h2>
+          <button id="new-class-btn" class="btn btn-primary" hidden>New class</button>
+        </div>
+        <p class="muted small" id="classes-intro">Students go to <strong id="join-url"></strong>, enter the class code, then their name and a 4-digit PIN. They only see the scenarios you include in their class.</p>
+
+        <form id="new-class-form" class="inline-form" hidden>
+          <label class="field">Class name
+            <input type="text" id="new-class-name" maxlength="80" required placeholder="e.g. EDSP 50123 Spring 2027">
+          </label>
+          <fieldset class="field checks-field">
+            <legend>Scenarios in this class</legend>
+            <div id="new-class-projects" class="checks"></div>
+          </fieldset>
+          <div class="actions">
+            <button type="submit" class="btn btn-primary">Create class</button>
+            <button type="button" id="new-class-cancel" class="btn btn-ghost">Cancel</button>
+          </div>
+          <p id="new-class-status" class="status" role="status"></p>
+        </form>
+
+        <p id="classes-message" class="muted" hidden></p>
+        <div id="class-list" class="class-list"></div>
       </div>
     </section>
 
