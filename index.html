@@ -58,9 +58,12 @@
             <h2 id="project-name"></h2>
             <p id="project-desc" class="muted"></p>
           </div>
-          <div id="project-admin" class="card-actions" hidden>
-            <button id="edit-project-btn" class="btn btn-ghost">Edit</button>
-            <button id="delete-project-btn" class="btn btn-danger">Delete project</button>
+          <div class="card-actions">
+            <a id="play-scenario-link" class="btn btn-primary" hidden>Play scenario</a>
+            <span id="project-admin" class="card-actions" hidden>
+              <button id="edit-project-btn" class="btn btn-ghost">Edit</button>
+              <button id="delete-project-btn" class="btn btn-danger">Delete project</button>
+            </span>
           </div>
         </div>
 
@@ -138,6 +141,20 @@
         </div>
         <p id="media-message" class="muted" hidden></p>
         <ul id="media-list" class="grid"></ul>
+      </div>
+
+      <div id="scenario-panel" class="panel" hidden>
+        <div class="panel-head">
+          <h2>Scenario</h2>
+          <button id="save-scenario-btn" class="btn btn-primary" disabled>Save scenario</button>
+        </div>
+        <p class="muted small">Link clips together. At the end of each clip, show a decision whose choices each load another clip, or end the scenario. Participants can always go back and choose again.</p>
+        <label class="field start-field">Start with
+          <select id="start-select"></select>
+        </label>
+        <ul id="scenario-warnings" class="warnings"></ul>
+        <div id="node-list" class="node-list"></div>
+        <p id="scenario-status" class="status" role="status"></p>
       </div>
     </section>
 

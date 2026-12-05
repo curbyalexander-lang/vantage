@@ -1,4 +1,24 @@
-# VR Case Study Platform: Stage 2 (projects, 360 media upload and viewer)
+# VR Case Study Platform: Stage 3 (branching scenarios)
+
+## Branching (new in Stage 3)
+
+Each project page has a **Scenario** section (instructors only):
+
+1. **Start with:** pick the first clip.
+2. For each clip, choose what happens **when it ends**:
+   - **Show a decision:** write the question and up to 4 choices. Each choice goes to a clip in the project, or back to the same clip.
+   - **End the scenario:** optionally add a closing message.
+   Photos show their decision (or ending) right away.
+3. The checklist above the clips flags anything missing: no start clip, choices without text or a destination, and clips that no path reaches.
+4. Click **Save scenario**. **Play scenario** then appears at the top of the project page (`viewer.html?project=PROJECT_ID`).
+
+In the player, the decision panel floats in front of the participant. In the headset, they point a controller and pull the trigger; on a laptop, they click. Every decision panel offers **Replay** (watch the clip again) and **Go back** (return to the previous decision). Ending panels add **Restart**. The player starts loading every clip a decision can lead to while the current clip plays, so the next clip starts quickly.
+
+The scenario is stored on the project document (`scenario` field). No rule changes are needed for this stage.
+
+---
+
+## Stage 2: projects
 
 This stage does four things:
 
