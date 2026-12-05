@@ -10,6 +10,9 @@ const ACCENT = "#4d1979";
 const TEXT_LINE = 54;           // px
 const BOX_LINE = 44;            // px
 const BOX_MAX_LINES = 6;
+const BODY_LINE = 44;           // px
+const BODY_MAX_LINES = 12;
+const MEDIA_MAX_H = 0.75;       // metres
 
 function wrap(ctx, text, maxWidth, maxLines = Infinity) {
   const lines = [];
@@ -112,6 +115,7 @@ export class Panel {
     this.group.visible = false;
     this.buttons = [];
     this.background = null;
+    this.media = null;
   }
 
   get visible() { return this.group.visible; }
@@ -120,6 +124,8 @@ export class Panel {
    * @param {object} opts
    * @param {string} [opts.title]      small heading, e.g. "Decision"
    * @param {string} [opts.text]       question or message ("\n" starts a new paragraph)
+   * @param {string} [opts.body]       longer, smaller text under the question
+   * @param {{texture:THREE.Texture, aspect:number}} [opts.media]  an image or video shown in the panel
    * @param {{text:string, placeholder:string}} [opts.box]  read-back area for typed text
    * @param {{label,onSelect}[]} [opts.row]        equal buttons in one row (e.g. 1–5)
    * @param {[string,string]} [opts.rowCaption]    small labels under the row's ends
@@ -129,13 +135,16 @@ export class Panel {
    *                                     pass null to keep the panel where it is
    */
   show(opts, camera) {
-    const { title = "", text = "", box = null, row = [], rowCaption = null, choices = [], footer = [] } = opts;
+    const { title = "", text = "", body = "", media = null, box = null, row = [], rowCaption = null, choices = [], footer = [] } = opts;
     this.clear();
     const innerW = WIDTH - PAD * 2;
     const measure = document.createElement("canvas").getContext("2d");
 
     measure.font = `600 40px ${FONT}`;
     const textLines = text ? wrap(measure, text, innerW * PX) : [];
+
+    measure.font = `400 32px ${FONT}`;
+    const bodyLines = body ? wrap(measure, body, innerW * PX, BODY_MAX_LINES) : [];
 
     let boxLines = [];
     let boxIsPlaceholder = false;
@@ -157,6 +166,13 @@ export class Panel {
     const gap = 0.03;
     const titleH = title ? 0.07 : 0;
     const textH = (textLines.length * TEXT_LINE) / PX;
+    const bodyH = (bodyLines.length * BODY_LINE) / PX;
+    let mediaH = 0, mediaW = 0;
+    if (media?.texture) {
+      const aspect = media.aspect || 16 / 9;
+      mediaH = Math.min(MEDIA_MAX_H, innerW / aspect);
+      mediaW = mediaH * aspect;
+    }
     const boxH = box ? (boxLines.length * BOX_LINE + 48) / PX : 0;
     const rowH = rowButtons.length ? 0.15 + (rowCaption ? 0.06 : 0) : 0;
     const choicesH = choiceButtons.reduce((s, b) => s + b.height + gap, 0);
@@ -165,6 +181,8 @@ export class Panel {
     let y = PAD;
     const titleY = y;            y += titleH;
     const textY = y;             y += textH;
+    const bodyY = bodyLines.length ? (y += 0.02) : y;  y += bodyH;
+    const mediaY = mediaH ? (y += 0.04) : y;           y += mediaH;
     const boxY = box ? (y += 0.04) : y;      y += boxH;
     const rowY = rowButtons.length ? (y += 0.05) : y;  y += rowH;
     const choicesY = choiceButtons.length ? (y += 0.05) : y;  y += choicesH;
@@ -188,6 +206,11 @@ export class Panel {
     ctx.font = `600 40px ${FONT}`;
     ctx.fillStyle = "#1a1a1a";
     textLines.forEach((line, i) => ctx.fillText(line, left, textY * PX + i * TEXT_LINE));
+    if (bodyLines.length) {
+      ctx.font = `400 32px ${FONT}`;
+      ctx.fillStyle = "#2a2a2a";
+      bodyLines.forEach((line, i) => ctx.fillText(line, left, bodyY * PX + i * BODY_LINE));
+    }
     if (box) {
       ctx.beginPath();
       ctx.roundRect(left, boxY * PX, innerW * PX, boxH * PX, 16);
@@ -217,6 +240,16 @@ export class Panel {
 
     // Buttons. Plane origins are centres; convert "down from top" to "up from panel centre".
     const toY = (top, h) => height / 2 - top - h / 2;
+    if (mediaH) {
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(mediaW, mediaH),
+        new THREE.MeshBasicMaterial({ map: media.texture, transparent: true, depthTest: false, depthWrite: false })
+      );
+      m.renderOrder = 10;
+      m.position.set(0, toY(mediaY, mediaH), 0.004);
+      this.media = m;
+      this.group.add(m);
+    }
     let x = -innerW / 2;
     for (const b of rowButtons) {
       const w = (innerW - 0.03 * (rowButtons.length - 1)) / rowButtons.length;
@@ -280,6 +313,11 @@ export class Panel {
   clear() {
     for (const b of this.buttons) b.dispose();
     this.buttons = [];
+    if (this.media) {   // the texture belongs to the caller
+      this.media.geometry.dispose();
+      this.media.material.dispose();
+      this.media = null;
+    }
     if (this.background) {
       this.background.mesh.geometry.dispose();
       this.background.mesh.material.dispose();

@@ -5,6 +5,8 @@ import {
   doc, getDoc, getDocs, collection, query, where
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { Panel } from "./vr-panel.js";
+import { makeSphereMeshes, faceYaw } from "./sphere.js";
+import { createHotspotLayer, openHotspot } from "./hotspots.js";
 import { getParticipant } from "./participant.js";
 import { createRecorder } from "./recorder.js";
 import { normalizeReflection } from "./reflection-config.js";
@@ -97,6 +99,11 @@ async function playScenario(projectId) {
   }
 
   const stage = createStage();
+  stage.onHotspotOpen = (h) => recorder.event("hotspot", { node: current, hotspot: h.id, type: h.type });
+  stage.onHotspotAnswer = (a) => recorder.hotspot({
+    nodeId: current, nodeTitle: items.get(current)?.title || "",
+    hotspotId: a.hotspotId, type: a.type, question: a.question || "", answer: a.answer, correct: a.correct
+  });
   const history = [];          // decision points visited, for "Go back"
   let current = null;
   let started = false;         // becomes true after the first user gesture
@@ -135,6 +142,14 @@ async function playScenario(projectId) {
         v.currentTime = 0;
         if (play || started) v.play().catch(() => {});
       }
+    } else if (!atDecision && (item.hotspots || []).some((h) => h.type !== "label")) {
+      // Give students time to explore the photo's hotspots before deciding.
+      stage.showPanel({
+        title: item.title,
+        text: "Look around and explore. Select Continue when you're ready.",
+        choices: [{ label: "Continue", onSelect: () => showDecision(id) }]
+      });
+      stage.panel.group.position.y -= 0.55;   // keep it low so the photo stays visible
     } else {
       showDecision(id);   // photos go straight to their decision
     }
@@ -256,6 +271,37 @@ async function playScenario(projectId) {
   stage.onPlayButton = () => { started = true; };
 
   await goTo(scenario.start);
+
+  // Title screen before the first clip plays.
+  const intro = scenario.intro;
+  if (intro?.on && (intro.title || intro.text || intro.imageUrl)) {
+    let media = null;
+    if (intro.imageUrl) {
+      media = await new Promise((resolve) => new THREE.TextureLoader().load(intro.imageUrl, (t) => {
+        t.colorSpace = THREE.SRGBColorSpace;
+        resolve({ texture: t, aspect: t.image.width / t.image.height });
+      }, undefined, () => resolve(null)));
+    }
+    stage.showPanel({
+      title: project.name,
+      text: intro.title || "",
+      body: intro.text || "",
+      media,
+      choices: [{ label: "Begin", onSelect: () => {
+        stage.panel.hide();
+        recorder.event("begin");
+        started = true;
+        const item = items.get(current);
+        if (item?.kind === "video") stage.video?.play().catch(() => {});
+        else showDecisionOrExplore();
+      } }]
+    });
+  }
+
+  function showDecisionOrExplore() {
+    // A photo start clip: re-run its arrival so hotspots get their Continue step.
+    goTo(current);
+  }
 }
 
 /* ============================================================
@@ -407,9 +453,14 @@ function createStage() {
   camera.layers.enable(1);   // flat screen shows the left-eye image of stereo media
   scene.add(camera);
 
+  // Everything that belongs to the 360 media turns together (for the starting view).
+  const contentGroup = new THREE.Group();
+  scene.add(contentGroup);
   const sphereGroup = new THREE.Group();
-  scene.add(sphereGroup);
+  contentGroup.add(sphereGroup);
   let sphereMaterial = null;
+  const hotspots = createHotspotLayer();
+  contentGroup.add(hotspots.group);
 
   const panel = new Panel();
   scene.add(panel.group);
@@ -422,6 +473,11 @@ function createStage() {
     onEnterVR: null,
     onBackgroundSelect: null,
     onPlayButton: null,
+    panelOpts: null,
+    hotspots,
+    // Called with (type-specific answer) when a poll or quiz is answered; set by the player.
+    onHotspotAnswer: null,
+    onHotspotOpen: null,
 
     show(item, entry) {
       if (stage.activeEntry && stage.activeEntry !== entry) {
@@ -432,11 +488,30 @@ function createStage() {
       stage.activeEntry = entry;
       stage.video = entry.video;
       if (entry.video) entry.video.muted = stage.muted;
+      stage.item = item;
       buildSphere(item, entry.texture);
+      hotspots.setHotspots(item.hotspots || []);
+      // Starting view: turn the media so its focal point is in front of the viewer.
+      const view = item.view || { yaw: 0, pitch: 0 };
+      if (!renderer.xr.isPresenting) { lat = view.pitch || 0; camera.rotation.x = THREE.MathUtils.degToRad(lat); camera.updateMatrixWorld(); }
+      faceYaw(contentGroup, view.yaw || 0, camera);
+    },
+
+    openHotspot(h) {
+      stage.onHotspotOpen?.(h);
+      return openHotspot(stage, h, {
+        onAnswer: (a) => stage.onHotspotAnswer?.({ ...a, hotspotId: h.id, title: h.title }),
+        onOpenLink: async (url) => {
+          const session = renderer.xr.getSession();
+          if (session) await session.end().catch(() => {});
+          window.open(url, "_blank", "noopener");
+        }
+      });
     },
 
     // place = true: put the panel in front of the viewer; false: update it where it is
     showPanel(opts, place = true) {
+      stage.panelOpts = opts;
       panel.show(opts, place ? camera : null);
     },
 
@@ -455,27 +530,7 @@ function createStage() {
     sphereMaterial?.dispose();
     if (renderer.capabilities.getMaxAnisotropy) texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
     sphereMaterial = new THREE.MeshBasicMaterial({ map: texture });
-
-    // Oriented so the centre of the image is straight ahead (-Z).
-    const is180 = item.projection === "180";
-    const phiStart = is180 ? Math.PI : Math.PI / 2;
-    const phiLength = is180 ? Math.PI : Math.PI * 2;
-    const makeGeometry = () => {
-      const g = new THREE.SphereGeometry(500, 96, 48, phiStart, phiLength);
-      g.scale(-1, 1, 1);
-      return g;
-    };
-
-    if (item.stereo === "top-bottom" || item.stereo === "left-right") {
-      // In WebXR, three.js renders layer 1 to the left eye and layer 2 to the right.
-      const left = new THREE.Mesh(remapUV(makeGeometry(), item.stereo, "left"), sphereMaterial);
-      left.layers.set(1);
-      const right = new THREE.Mesh(remapUV(makeGeometry(), item.stereo, "right"), sphereMaterial);
-      right.layers.set(2);
-      sphereGroup.add(left, right);
-    } else {
-      sphereGroup.add(new THREE.Mesh(makeGeometry(), sphereMaterial));
-    }
+    sphereGroup.add(...makeSphereMeshes(item, sphereMaterial));
   }
 
   /* --- Enter VR --- */
@@ -504,9 +559,12 @@ function createStage() {
     c.add(line);
     c.userData.line = line;
     c.addEventListener("select", () => {
-      const hit = panel.hitTest(rayFrom(c));
-      if (hit) hit.button.onSelect();
-      else if (!panel.visible) stage.onBackgroundSelect?.();
+      const ray = rayFrom(c);
+      const hit = panel.hitTest(ray);
+      if (hit) { hit.button.onSelect(); return; }
+      const spot = hotspots.hitTest(ray);
+      if (spot) { stage.openHotspot(spot.hotspot); return; }
+      if (!panel.visible) stage.onBackgroundSelect?.();
     });
     scene.add(c);
     return c;
@@ -547,7 +605,10 @@ function createStage() {
     if (moved < 6) {   // a click, not a drag
       setMouse(e);
       raycaster.setFromCamera(mouse, camera);
-      panel.hitTest(raycaster)?.button.onSelect();
+      const hit = panel.hitTest(raycaster);
+      if (hit) { hit.button.onSelect(); return; }
+      const spot = hotspots.hitTest(raycaster);
+      if (spot) stage.openHotspot(spot.hotspot);
     }
   });
   canvas.addEventListener("pointercancel", () => { dragging = false; });
@@ -575,41 +636,37 @@ function createStage() {
       camera.rotation.x = THREE.MathUtils.degToRad(lat);
     }
 
+    hotspots.update(camera, stage.video ? stage.video.currentTime : null);
+
     hovered.clear();
+    let hoverSpot = null;
+    const pointable = panel.visible || hotspots.anyClickable();
     for (const c of controllers) {
-      c.userData.line.visible = xr && panel.visible;
+      c.userData.line.visible = xr && pointable;
       if (!c.userData.line.visible) continue;
-      const hit = panel.hitTest(rayFrom(c));
-      c.userData.line.scale.z = hit ? hit.distance : 5;
+      const ray = rayFrom(c);
+      const hit = panel.hitTest(ray);
+      const spot = hit ? null : hotspots.hitTest(ray);
+      c.userData.line.scale.z = hit ? hit.distance : spot ? spot.distance : 5;
       if (hit) hovered.add(hit.button);
+      if (spot) hoverSpot = spot.hotspot.id;
     }
-    if (!xr && panel.visible && mouseInside && !dragging) {
+    if (!xr && pointable && mouseInside && !dragging) {
       camera.updateMatrixWorld();
       raycaster.setFromCamera(mouse, camera);
       const hit = panel.hitTest(raycaster);
+      const spot = hit ? null : hotspots.hitTest(raycaster);
       if (hit) hovered.add(hit.button);
-      canvas.style.cursor = hit ? "pointer" : "";
+      if (spot) hoverSpot = spot.hotspot.id;
+      canvas.style.cursor = hit || spot ? "pointer" : "";
     }
     if (panel.visible) panel.setHovered(hovered);
+    hotspots.setHover(hoverSpot);
 
     renderer.render(scene, camera);
   });
 
   return stage;
-}
-
-// Point each eye's sphere at its half of a stereo frame.
-function remapUV(geometry, stereo, eye) {
-  const uv = geometry.attributes.uv;
-  for (let i = 0; i < uv.count; i++) {
-    let u = uv.getX(i);
-    let v = uv.getY(i);
-    if (stereo === "top-bottom") v = eye === "left" ? 0.5 + v * 0.5 : v * 0.5;  // top half = left eye
-    else u = eye === "left" ? u * 0.5 : 0.5 + u * 0.5;                         // left half = left eye
-    uv.setXY(i, u, v);
-  }
-  uv.needsUpdate = true;
-  return geometry;
 }
 
 /* Flat-screen controls follow whichever video is on screen. */

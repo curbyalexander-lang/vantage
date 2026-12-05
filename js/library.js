@@ -238,7 +238,19 @@ window.addEventListener("beforeunload", (e) => {
 function normalizeScenario(source, items) {
   const ids = new Set(items.map((i) => i.id));
   const s = source ? structuredClone(source) : {};
-  const out = { start: ids.has(s.start) ? s.start : null, nodes: {}, reflection: normalizeReflection(s.reflection) };
+  const intro = s.intro || {};
+  const out = {
+    start: ids.has(s.start) ? s.start : null,
+    nodes: {},
+    reflection: normalizeReflection(s.reflection),
+    intro: {
+      on: intro.on === true,
+      title: intro.title || "",
+      text: intro.text || "",
+      imageUrl: intro.imageUrl || "",
+      imagePath: intro.imagePath || ""
+    }
+  };
   for (const item of items) {
     const n = s.nodes?.[item.id] || {};
     out.nodes[item.id] = {
@@ -283,8 +295,99 @@ function buildEditor() {
   const startItem = items.find((i) => i.id === draft.start);
   const rest = items.filter((i) => i.id !== draft.start);
   for (const item of startItem ? [startItem, ...rest] : rest) list.append(buildNode(item));
+  buildIntroSettings();
   buildReflectionSettings();
   updateWarnings();
+}
+
+/* Title screen shown before the first clip */
+const introOldPaths = new Set();   // images replaced or removed; deleted after the next save
+
+function buildIntroSettings() {
+  const intro = draft.intro;
+  const box = $("intro-fields");
+  box.replaceChildren();
+  const summary = () => {
+    $("intro-summary").textContent = intro.on ? `(on${intro.title ? `: ${intro.title}` : ""})` : "(off)";
+  };
+
+  const toggle = document.createElement("label");
+  toggle.className = "reflect-toggle";
+  const on = document.createElement("input");
+  on.type = "checkbox";
+  on.checked = intro.on;
+  on.addEventListener("change", () => { intro.on = on.checked; wrap.classList.toggle("off", !on.checked); summary(); markDirty(); });
+  const strong = document.createElement("strong");
+  strong.textContent = "Show a title screen before the scenario starts";
+  toggle.append(on, " ", strong);
+  box.append(toggle);
+
+  const wrap = document.createElement("div");
+  wrap.className = "reflect-q intro-q" + (intro.on ? "" : " off");
+  const t = document.createElement("input");
+  t.type = "text";
+  t.maxLength = 120;
+  t.placeholder = "Title, e.g. Annual IEP Review: Maria, Grade 4";
+  t.value = intro.title;
+  t.addEventListener("input", () => { intro.title = t.value; summary(); markDirty(); });
+  const body = document.createElement("textarea");
+  body.rows = 4;
+  body.maxLength = 700;
+  body.placeholder = "Introduction: the setting, who's in the room, and what students should pay attention to. Keep it short; it's read in the headset.";
+  body.value = intro.text;
+  body.addEventListener("input", () => { intro.text = body.value; markDirty(); });
+  wrap.append(t, body);
+
+  const imgRow = document.createElement("div");
+  imgRow.className = "intro-image";
+  if (intro.imageUrl) {
+    const img = document.createElement("img");
+    img.src = intro.imageUrl;
+    img.alt = "";
+    const rm = document.createElement("button");
+    rm.type = "button";
+    rm.className = "btn btn-ghost btn-small";
+    rm.textContent = "Remove image";
+    rm.addEventListener("click", () => {
+      if (intro.imagePath) introOldPaths.add(intro.imagePath);
+      intro.imageUrl = ""; intro.imagePath = "";
+      markDirty();
+      buildIntroSettings();
+    });
+    imgRow.append(img, rm);
+  }
+  const file = document.createElement("input");
+  file.type = "file";
+  file.accept = "image/*";
+  const status = document.createElement("span");
+  status.className = "small muted";
+  file.addEventListener("change", async () => {
+    const f = file.files[0];
+    if (!f) return;
+    file.disabled = true;
+    try {
+      const path = `projects/${currentProjectId}/intro-${Date.now()}-${f.name.replace(/[^\w.\-]+/g, "_")}`;
+      await new Promise((resolve, reject) => {
+        const task = uploadBytesResumable(ref(storage, path), f, { contentType: f.type, cacheControl: "public, max-age=31536000" });
+        task.on("state_changed", (snap) => { status.textContent = `Uploading… ${Math.round((snap.bytesTransferred / snap.totalBytes) * 100)}%`; }, reject, resolve);
+      });
+      if (intro.imagePath) introOldPaths.add(intro.imagePath);
+      intro.imageUrl = await getDownloadURL(ref(storage, path));
+      intro.imagePath = path;
+      markDirty();
+      buildIntroSettings();
+    } catch (e) {
+      status.textContent = "Upload failed: " + e.message;
+      file.disabled = false;
+    }
+  });
+  const label = document.createElement("label");
+  label.className = "small";
+  label.append(intro.imageUrl ? "Replace image: " : "Image (optional): ", file);
+  imgRow.append(label, status);
+  wrap.append(imgRow);
+  box.append(wrap);
+  summary();
 }
 
 /* Reflection questions asked in the headset (and prompts for the laptop reflection) */
@@ -586,8 +689,14 @@ $("save-scenario-btn").addEventListener("click", async () => {
     for (const k of ["afterChoice", "atEnding"]) r[k].prompt = r[k].prompt.trim();
     r.laptop.decisionPrompt = r.laptop.decisionPrompt.trim();
     r.laptop.overallPrompt = r.laptop.overallPrompt.trim();
+    clean.intro.title = clean.intro.title.trim();
+    clean.intro.text = clean.intro.text.trim();
     draftDirty = false;
     await updateDoc(doc(db, "projects", currentProjectId), { scenario: clean, updatedAt: serverTimestamp() });
+    for (const path of introOldPaths) {
+      if (path !== clean.intro.imagePath) deleteObject(ref(storage, path)).catch(() => {});
+    }
+    introOldPaths.clear();
     const warnings = scenarioWarnings().length;
     s.textContent = warnings ? `Saved. ${warnings} item${warnings === 1 ? "" : "s"} above still need attention.` : "Saved.";
     s.className = "status ok";
@@ -627,6 +736,8 @@ function mediaCard(item, admin) {
   if (item.width) parts.push(`${item.width}×${item.height}`);
   if (item.duration) parts.push(fmtTime(item.duration));
   parts.push(fmtBytes(item.size));
+  const spots = (item.hotspots || []).length;
+  if (spots) parts.push(`${spots} hotspot${spots === 1 ? "" : "s"}`);
   meta.textContent = parts.join(" · ");
   body.append(h3, meta);
   if (item.notes) {
@@ -654,6 +765,14 @@ function mediaCard(item, admin) {
     setTimeout(() => { copy.textContent = "Copy link"; }, 1500);
   });
   actions.append(view, copy);
+  if (admin) {
+    const edit = document.createElement("a");
+    edit.href = `clip.html?id=${encodeURIComponent(item.id)}`;
+    edit.className = "btn btn-ghost";
+    edit.textContent = "Edit clip";
+    edit.title = "Starting view and hotspots";
+    actions.append(edit);
+  }
 
   if (admin) {
     const del = document.createElement("button");
@@ -1385,6 +1504,13 @@ function responsesView(person, detail) {
       p.append(`${e.title}${e.reflection ? ` · “${e.reflection}”` : ""}`);
       box.append(p);
     }
+    for (const a of s.hotspots || []) {
+      const p = document.createElement("p");
+      p.className = "small";
+      p.innerHTML = `<strong>${a.type === "quiz" ? "Quiz" : "Poll"}:</strong> `;
+      p.append(`${a.question || "(no question)"} → ${a.answer}${a.type === "quiz" ? (a.correct ? " (correct)" : " (incorrect)") : ""} · ${a.nodeTitle}`);
+      box.append(p);
+    }
     if ((s.later?.overall || "").trim()) {
       const p = document.createElement("p");
       p.className = "small";
@@ -1406,7 +1532,7 @@ async function exportClassCsv(c, button) {
   try {
     const people = (await getDocs(collection(db, "classes", c.code, "participants"))).docs.map((d) => ({ id: d.id, ...d.data() }));
     const header = ["Participant", "Scenario", "Session started", "Session completed", "Step", "Type", "Clip", "Question or message",
-      "Choice", "Led to", "Went back and changed", "Confidence (1-5)", "Influenced by", "Headset reflection", "Laptop reflection", "Time"];
+      "Choice", "Led to", "Went back and changed", "Confidence (1-5)", "Influenced by", "Headset reflection", "Laptop reflection", "Time", "Quiz correct"];
     const rows = [header];
     const iso = (ms) => (ms ? new Date(ms).toISOString() : "");
     for (const person of people.sort((a, b) => a.name.localeCompare(b.name))) {
@@ -1415,7 +1541,9 @@ async function exportClassCsv(c, button) {
         const steps = [
           ...(s.decisions || []).map((d, i) => ({ at: d.at, row: ["Decision", d.nodeTitle, d.prompt, d.choice, d.targetTitle,
             d.superseded ? "yes" : "no", d.confidence ?? "", d.influence ?? "", d.reflection || "", (s.later?.decisions || {})[String(i)] || "", iso(d.at)] })),
-          ...(s.endings || []).map((e) => ({ at: e.at, row: ["Ending", e.title, e.message, "", "", "", "", "", e.reflection || "", "", iso(e.at)] }))
+          ...(s.endings || []).map((e) => ({ at: e.at, row: ["Ending", e.title, e.message, "", "", "", "", "", e.reflection || "", "", iso(e.at)] })),
+          ...(s.hotspots || []).map((a) => ({ at: a.at, row: [a.type === "quiz" ? "Quiz" : "Poll", a.nodeTitle, a.question, a.answer, "", "", "", "", "", "", iso(a.at),
+            a.type === "quiz" ? (a.correct ? "yes" : "no") : ""] }))
         ].sort((a, b) => a.at - b.at);
         steps.forEach((st, k) => rows.push([...base, k + 1, ...st.row]));
         if ((s.later?.overall || "").trim()) {

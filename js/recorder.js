@@ -9,7 +9,7 @@ export function createRecorder({ participant, projectId, projectName }) {
   if (!participant) {
     // Instructor preview: same calls, nothing saved.
     const noop = () => {};
-    return { preview: true, event: noop, decision: noop, updateDecision: noop, ending: noop, updateEnding: noop, flush: async () => {} };
+    return { preview: true, event: noop, decision: noop, updateDecision: noop, ending: noop, updateEnding: noop, hotspot: noop, flush: async () => {} };
   }
 
   const sessions = collection(db, "classes", participant.code, "participants", participant.id, "sessions");
@@ -24,6 +24,7 @@ export function createRecorder({ participant, projectId, projectName }) {
     completed: false,
     decisions: [],   // { nodeId, nodeTitle, prompt, choice, target, targetTitle, at, superseded, confidence, influence, reflection }
     endings: [],     // { nodeId, title, message, at, reflection }
+    hotspots: [],    // poll and quiz answers: { nodeId, nodeTitle, hotspotId, type, question, answer, correct, at }
     events: [{ t: "start", at: now() }],
     later: { decisions: {}, overall: "" }   // filled in on the laptop reflection page
   };
@@ -72,6 +73,11 @@ export function createRecorder({ participant, projectId, projectName }) {
       data.endings.push({ ...entry, at: now(), reflection: "" });
       data.completed = true;
       data.events.push({ t: "end", at: now(), node: entry.nodeId });
+      save();
+    },
+
+    hotspot(entry) {
+      data.hotspots.push({ ...entry, at: now() });
       save();
     },
 
