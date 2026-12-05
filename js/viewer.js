@@ -33,6 +33,18 @@ async function main() {
   document.title = `${item.title} · 360 Viewer`;
   $("media-meta").textContent = describeFormat(item);
 
+  // Point the back button at this item's project and show the project name.
+  if (item.projectId) {
+    $("back-link").href = `index.html#/project/${encodeURIComponent(item.projectId)}`;
+    $("back-link").textContent = "← Project";
+    getDoc(doc(db, "projects", item.projectId)).then((p) => {
+      if (p.exists()) {
+        $("back-link").textContent = `← ${p.data().name}`;
+        $("media-meta").textContent = `${p.data().name} · ${describeFormat(item)}`;
+      }
+    }).catch(() => {});
+  }
+
   try {
     const { texture, video } = await loadTexture(item);
     setupScene(item, texture, video);

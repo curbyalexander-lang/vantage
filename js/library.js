@@ -4,23 +4,33 @@ import {
   GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
-  collection, doc, setDoc, deleteDoc, onSnapshot, query, orderBy, serverTimestamp
+  collection, doc, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
   ref, uploadBytesResumable, getDownloadURL, deleteObject
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-storage.js";
 
 const $ = (id) => document.getElementById(id);
+const UNASSIGNED = "unassigned";   // pseudo-project for media uploaded before projects existed
 
 let currentUser = null;
-let selected = null;     // { file, kind, width, height, duration, source, objectUrl }
-let activeTask = null;   // current resumable upload, for Cancel
-let lastItems = [];
+let projects = [];
+let media = [];
+let projectsLoaded = false;
+let mediaLoaded = false;
+let currentProjectId = null;   // from the URL hash
+let selected = null;           // file chosen for upload
+let activeTask = null;         // current resumable upload, for Cancel
 
-const isAdmin = (user) =>
+const isAdmin = (user = currentUser) =>
   !!user && ADMIN_EMAILS.map((e) => e.toLowerCase()).includes((user.email || "").toLowerCase());
 
-/* ---------- Auth ---------- */
+const mediaIn = (projectId) =>
+  projectId === UNASSIGNED
+    ? media.filter((m) => !m.projectId || !projects.some((p) => p.id === m.projectId))
+    : media.filter((m) => m.projectId === projectId);
+
+/* ============ Auth ============ */
 
 if (!isConfigured) {
   $("config-banner").hidden = false;
@@ -39,16 +49,344 @@ $("sign-out-btn").addEventListener("click", () => signOut(auth));
 if (isConfigured) {
   onAuthStateChanged(auth, (user) => {
     currentUser = user;
-    const admin = isAdmin(user);
     $("sign-in-btn").hidden = !!user;
     $("sign-out-btn").hidden = !user;
-    $("user-label").textContent = user ? user.email + (admin ? "" : " (view only)") : "";
-    $("upload-panel").hidden = !admin;
-    renderLibrary(lastItems);
+    $("user-label").textContent = user ? user.email + (isAdmin(user) ? "" : " (view only)") : "";
+    render();
   });
 }
 
-/* ---------- File selection ---------- */
+/* ============ Data ============ */
+
+if (isConfigured) {
+  onSnapshot(query(collection(db, "projects"), orderBy("createdAt", "desc")), (snap) => {
+    projects = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    projectsLoaded = true;
+    render();
+  }, (err) => showMessage("projects-message", "Couldn't load projects: " + err.message));
+
+  // All media in one listener; filtered by project in the page. Fine at classroom scale.
+  onSnapshot(query(collection(db, "media"), orderBy("createdAt", "desc")), (snap) => {
+    media = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    mediaLoaded = true;
+    render();
+  }, (err) => showMessage("media-message", "Couldn't load media: " + err.message));
+} else {
+  showMessage("projects-message", "Connect Firebase to see your projects.");
+}
+
+/* ============ Routing ============ */
+
+function route() {
+  const m = location.hash.match(/^#\/project\/(.+)$/);
+  const next = m ? decodeURIComponent(m[1]) : null;
+  if (next !== currentProjectId) {
+    currentProjectId = next;
+    $("edit-project-form").hidden = true;
+    if (!activeTask) resetUploadForm();
+    window.scrollTo(0, 0);
+  }
+  render();
+}
+window.addEventListener("hashchange", route);
+route();
+
+/* ============ Rendering ============ */
+
+function render() {
+  const project = currentProjectId === UNASSIGNED
+    ? { id: UNASSIGNED, name: "Unassigned media", description: "Uploaded before projects existed. Use “Move to” on each item to file it in a project." }
+    : projects.find((p) => p.id === currentProjectId);
+
+  const missing = currentProjectId && !project && projectsLoaded;
+  $("projects-view").hidden = !!currentProjectId;
+  $("project-view").hidden = !project;
+  $("missing-view").hidden = !missing;
+
+  if (!currentProjectId) renderProjectList();
+  else if (project) renderProject(project);
+}
+
+function renderProjectList() {
+  $("new-project-btn").hidden = !isAdmin();
+  if (!isAdmin()) $("new-project-form").hidden = true;
+
+  const list = $("project-list");
+  list.replaceChildren();
+  if (!isConfigured) return;
+  if (!projectsLoaded) { showMessage("projects-message", "Loading…"); return; }
+
+  const cards = [...projects];
+  if (mediaLoaded && mediaIn(UNASSIGNED).length) {
+    cards.push({ id: UNASSIGNED, name: "Unassigned media", description: "Media uploaded before projects existed." });
+  }
+  showMessage("projects-message", cards.length ? "" :
+    (isAdmin() ? "No projects yet. Create one to start uploading." : "No projects yet."));
+
+  for (const p of cards) {
+    const items = mediaIn(p.id);
+    const li = document.createElement("li");
+    li.className = "card";
+
+    const href = `#/project/${encodeURIComponent(p.id)}`;
+    const thumb = document.createElement("a");
+    thumb.href = href;
+    thumb.className = "thumb";
+    const cover = items.find((m) => m.thumbUrl);
+    if (cover) {
+      const img = document.createElement("img");
+      img.src = cover.thumbUrl;
+      img.alt = "";
+      img.loading = "lazy";
+      thumb.append(img);
+    } else {
+      thumb.textContent = "No media yet";
+    }
+
+    const body = document.createElement("div");
+    body.className = "card-body";
+    const h3 = document.createElement("h3");
+    const link = document.createElement("a");
+    link.href = href;
+    link.textContent = p.name;
+    h3.append(link);
+    const count = document.createElement("p");
+    count.className = "muted small";
+    count.textContent = countLabel(items);
+    body.append(h3, count);
+    if (p.description) {
+      const d = document.createElement("p");
+      d.className = "small clamp";
+      d.textContent = p.description;
+      body.append(d);
+    }
+
+    li.append(thumb, body);
+    list.append(li);
+  }
+}
+
+function renderProject(project) {
+  const real = project.id !== UNASSIGNED;
+  const admin = isAdmin();
+  $("project-name").textContent = project.name;
+  $("project-desc").textContent = project.description || "";
+  $("project-desc").hidden = !project.description;
+  $("project-admin").hidden = !(admin && real);
+  $("upload-panel").hidden = !(admin && real);
+  document.title = `${project.name} · 360 Case Studies`;
+
+  const items = mediaIn(project.id);
+  $("media-count").textContent = countLabel(items);
+  showMessage("media-message", !mediaLoaded ? "Loading…" : items.length ? "" :
+    (admin && real ? "No media yet. Upload a 360° photo or video above." : "No media in this project yet."));
+
+  const list = $("media-list");
+  list.replaceChildren();
+  for (const item of items) list.append(mediaCard(item, admin));
+}
+
+function mediaCard(item, admin) {
+  const li = document.createElement("li");
+  li.className = "card";
+
+  const viewUrl = `viewer.html?id=${encodeURIComponent(item.id)}`;
+  const thumb = document.createElement("a");
+  thumb.href = viewUrl;
+  thumb.className = "thumb";
+  if (item.thumbUrl) {
+    const img = document.createElement("img");
+    img.src = item.thumbUrl;
+    img.alt = "";
+    img.loading = "lazy";
+    thumb.append(img);
+  } else {
+    thumb.textContent = item.kind === "video" ? "360° video" : "360° photo";
+  }
+
+  const body = document.createElement("div");
+  body.className = "card-body";
+  const h3 = document.createElement("h3");
+  h3.textContent = item.title;
+  const meta = document.createElement("p");
+  meta.className = "muted small";
+  const parts = [item.kind === "video" ? "Video" : "Photo", describeFormat(item)];
+  if (item.width) parts.push(`${item.width}×${item.height}`);
+  if (item.duration) parts.push(fmtTime(item.duration));
+  parts.push(fmtBytes(item.size));
+  meta.textContent = parts.join(" · ");
+  body.append(h3, meta);
+  if (item.notes) {
+    const notes = document.createElement("p");
+    notes.className = "small";
+    notes.textContent = item.notes;
+    body.append(notes);
+  }
+
+  const actions = document.createElement("div");
+  actions.className = "card-actions";
+
+  const view = document.createElement("a");
+  view.href = viewUrl;
+  view.className = "btn btn-primary";
+  view.textContent = "View";
+
+  const copy = document.createElement("button");
+  copy.className = "btn btn-ghost";
+  copy.textContent = "Copy link";
+  copy.addEventListener("click", async () => {
+    const link = new URL(viewUrl, location.href).href;
+    try { await navigator.clipboard.writeText(link); copy.textContent = "Copied"; }
+    catch { prompt("Copy this link:", link); }
+    setTimeout(() => { copy.textContent = "Copy link"; }, 1500);
+  });
+  actions.append(view, copy);
+
+  if (admin) {
+    const del = document.createElement("button");
+    del.className = "btn btn-danger";
+    del.textContent = "Delete";
+    del.addEventListener("click", async () => {
+      if (!confirm(`Delete "${item.title}"? This removes the file and can't be undone.`)) return;
+      del.disabled = true;
+      try { await deleteMedia(item); }
+      catch (e) { alert("Delete failed: " + e.message); del.disabled = false; }
+    });
+    actions.append(del);
+  }
+  body.append(actions);
+
+  if (admin && projects.length) {
+    const move = document.createElement("label");
+    move.className = "move small muted";
+    move.textContent = "Move to ";
+    const select = document.createElement("select");
+    const current = item.projectId && projects.some((p) => p.id === item.projectId) ? item.projectId : "";
+    select.append(new Option("Unassigned", ""));
+    for (const p of projects) select.append(new Option(p.name, p.id));
+    select.value = current;
+    select.addEventListener("change", async () => {
+      select.disabled = true;
+      try { await updateDoc(doc(db, "media", item.id), { projectId: select.value || null }); }
+      catch (e) { alert("Move failed: " + e.message); select.value = current; select.disabled = false; }
+    });
+    move.append(select);
+    body.append(move);
+  }
+
+  li.append(thumb, body);
+  return li;
+}
+
+function countLabel(items) {
+  const photos = items.filter((m) => m.kind !== "video").length;
+  const videos = items.length - photos;
+  if (!items.length) return "Empty";
+  const parts = [];
+  if (photos) parts.push(`${photos} photo${photos === 1 ? "" : "s"}`);
+  if (videos) parts.push(`${videos} video${videos === 1 ? "" : "s"}`);
+  return parts.join(" · ");
+}
+
+function showMessage(id, msg) {
+  const el = $(id);
+  el.textContent = msg;
+  el.hidden = !msg;
+}
+
+/* ============ Create / edit / delete projects ============ */
+
+$("new-project-btn").addEventListener("click", () => {
+  $("new-project-form").hidden = false;
+  $("new-project-name").focus();
+});
+$("new-project-cancel").addEventListener("click", () => {
+  $("new-project-form").reset();
+  $("new-project-form").hidden = true;
+});
+
+$("new-project-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!isAdmin()) return;
+  const name = $("new-project-name").value.trim();
+  if (!name) { $("new-project-name").focus(); return; }
+  const status = $("new-project-status");
+  status.textContent = "Creating…";
+  status.className = "status";
+  try {
+    const created = await addDoc(collection(db, "projects"), {
+      name,
+      description: $("new-project-desc").value.trim(),
+      createdBy: currentUser.email,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    $("new-project-form").reset();
+    $("new-project-form").hidden = true;
+    status.textContent = "";
+    location.hash = `#/project/${encodeURIComponent(created.id)}`;
+  } catch (err) {
+    status.textContent = "Couldn't create the project: " + err.message;
+    status.className = "status error";
+  }
+});
+
+$("edit-project-btn").addEventListener("click", () => {
+  const p = projects.find((x) => x.id === currentProjectId);
+  if (!p) return;
+  $("edit-project-name").value = p.name;
+  $("edit-project-desc").value = p.description || "";
+  $("edit-project-form").hidden = false;
+  $("edit-project-name").focus();
+});
+$("edit-project-cancel").addEventListener("click", () => { $("edit-project-form").hidden = true; });
+
+$("edit-project-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = $("edit-project-name").value.trim();
+  if (!name || !isAdmin()) return;
+  try {
+    await updateDoc(doc(db, "projects", currentProjectId), {
+      name,
+      description: $("edit-project-desc").value.trim(),
+      updatedAt: serverTimestamp()
+    });
+    $("edit-project-form").hidden = true;
+  } catch (err) {
+    alert("Couldn't save: " + err.message);
+  }
+});
+
+$("delete-project-btn").addEventListener("click", async () => {
+  const p = projects.find((x) => x.id === currentProjectId);
+  if (!p || !isAdmin()) return;
+  const items = mediaIn(p.id);
+  const msg = items.length
+    ? `Delete "${p.name}" and its ${items.length} media file${items.length === 1 ? "" : "s"}? This can't be undone.`
+    : `Delete "${p.name}"?`;
+  if (!confirm(msg)) return;
+
+  const btn = $("delete-project-btn");
+  btn.disabled = true;
+  try {
+    for (const item of items) await deleteMedia(item);
+    await deleteDoc(doc(db, "projects", p.id));
+    location.hash = "";
+  } catch (err) {
+    alert("Delete stopped partway: " + err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function deleteMedia(item) {
+  const ignoreMissing = (e) => { if (e.code !== "storage/object-not-found") throw e; };
+  await deleteObject(ref(storage, item.storagePath)).catch(ignoreMissing);
+  if (item.thumbPath) await deleteObject(ref(storage, item.thumbPath)).catch(ignoreMissing);
+  await deleteDoc(doc(db, "media", item.id));
+}
+
+/* ============ File selection ============ */
 
 const fileInput = $("file-input");
 const dropzone = $("dropzone");
@@ -63,7 +401,7 @@ fileInput.addEventListener("change", () => {
 dropzone.addEventListener("drop", (e) => {
   e.preventDefault();
   const f = e.dataTransfer.files[0];
-  if (f) handleFile(f);
+  if (f && !activeTask) handleFile(f);
 });
 
 $("projection-select").addEventListener("change", updateDetails);
@@ -138,7 +476,6 @@ function updateDetails() {
   if (duration) parts.push(fmtTime(duration));
   $("file-meta").textContent = parts.join(" · ");
 
-  // Aspect-ratio check for the chosen format
   const warn = $("aspect-warning");
   if (width && height) {
     const expected = expectedRatio(projection, stereo);
@@ -160,7 +497,7 @@ function updateDetails() {
 }
 
 function expectedRatio(projection, stereo) {
-  const perEye = projection === "180" ? 1 : 2;     // width : height for one eye
+  const perEye = projection === "180" ? 1 : 2;
   if (stereo === "top-bottom") return perEye / 2;
   if (stereo === "left-right") return perEye * 2;
   return perEye;
@@ -174,8 +511,8 @@ function ratioLabel(r) {
 
 function drawThumb(canvas, src, w, h, stereo) {
   let sw = w, sh = h;
-  if (stereo === "top-bottom") sh = h / 2;     // top half = left eye
-  if (stereo === "left-right") sw = w / 2;     // left half = left eye
+  if (stereo === "top-bottom") sh = h / 2;
+  if (stereo === "left-right") sw = w / 2;
   canvas.width = 640;
   canvas.height = Math.min(640, Math.round(640 * sh / sw));
   canvas.getContext("2d").drawImage(src, 0, 0, sw, sh, 0, 0, canvas.width, canvas.height);
@@ -185,11 +522,13 @@ function prettyName(name) {
   return name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
 }
 
-/* ---------- Upload ---------- */
+/* ============ Upload ============ */
 
 $("upload-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (!selected || !isAdmin(currentUser) || activeTask) return;
+  if (!selected || !isAdmin() || activeTask) return;
+  const projectId = currentProjectId;
+  if (!projectId || projectId === UNASSIGNED) return;
   const title = $("title-input").value.trim();
   if (!title) { setStatus("Add a title first.", "error"); $("title-input").focus(); return; }
 
@@ -216,6 +555,7 @@ $("upload-form").addEventListener("submit", async (e) => {
     const url = await getDownloadURL(ref(storage, mediaPath));
 
     await setDoc(doc(db, "media", id), {
+      projectId,
       title,
       notes: $("notes-input").value.trim(),
       kind: selected.kind,
@@ -236,8 +576,8 @@ $("upload-form").addEventListener("submit", async (e) => {
       createdAt: serverTimestamp()
     });
 
+    resetUploadForm();
     setStatus(`Uploaded "${title}".`, "ok");
-    resetForm();
   } catch (err) {
     setStatus(err.code === "storage/canceled" ? "Upload canceled." : "Upload failed: " + err.message, "error");
     if (thumbPath) deleteObject(ref(storage, thumbPath)).catch(() => {});
@@ -275,132 +615,18 @@ function lockForm(busy) {
   if (!busy && !selected) $("upload-btn").disabled = true;
 }
 
-function resetForm() {
+function resetUploadForm() {
   if (selected?.objectUrl) URL.revokeObjectURL(selected.objectUrl);
   selected = null;
   $("upload-form").reset();
   $("dropzone-text").textContent = "Choose or drop a 360° photo or video";
   $("file-details").hidden = true;
   $("upload-btn").disabled = true;
+  setStatus("");
 }
 
 function setStatus(msg, kind = "") {
   const el = $("upload-status");
   el.textContent = msg;
   el.className = "status " + kind;
-}
-
-/* ---------- Library ---------- */
-
-if (isConfigured) {
-  const q = query(collection(db, "media"), orderBy("createdAt", "desc"));
-  onSnapshot(q, (snap) => {
-    lastItems = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    renderLibrary(lastItems);
-  }, (err) => {
-    showLibraryMessage("Couldn't load the library: " + err.message);
-  });
-} else {
-  showLibraryMessage("Connect Firebase to see the library.");
-}
-
-function showLibraryMessage(msg) {
-  const el = $("library-message");
-  el.textContent = msg;
-  el.hidden = !msg;
-}
-
-function renderLibrary(items) {
-  const list = $("library");
-  list.replaceChildren();
-  $("library-count").textContent = items.length ? `${items.length} item${items.length === 1 ? "" : "s"}` : "";
-  if (isConfigured) showLibraryMessage(items.length ? "" : "No media yet.");
-  const admin = isAdmin(currentUser);
-
-  for (const item of items) {
-    const li = document.createElement("li");
-    li.className = "card";
-
-    const viewUrl = `viewer.html?id=${encodeURIComponent(item.id)}`;
-    const thumbLink = document.createElement("a");
-    thumbLink.href = viewUrl;
-    thumbLink.className = "thumb";
-    if (item.thumbUrl) {
-      const img = document.createElement("img");
-      img.src = item.thumbUrl;
-      img.alt = "";
-      img.loading = "lazy";
-      thumbLink.append(img);
-    } else {
-      thumbLink.textContent = item.kind === "video" ? "360° video" : "360° photo";
-    }
-
-    const body = document.createElement("div");
-    body.className = "card-body";
-
-    const h3 = document.createElement("h3");
-    h3.textContent = item.title;
-
-    const meta = document.createElement("p");
-    meta.className = "muted small";
-    const parts = [item.kind === "video" ? "Video" : "Photo", describeFormat(item)];
-    if (item.width) parts.push(`${item.width}×${item.height}`);
-    if (item.duration) parts.push(fmtTime(item.duration));
-    parts.push(fmtBytes(item.size));
-    meta.textContent = parts.join(" · ");
-
-    body.append(h3, meta);
-    if (item.notes) {
-      const notes = document.createElement("p");
-      notes.className = "small";
-      notes.textContent = item.notes;
-      body.append(notes);
-    }
-
-    const actions = document.createElement("div");
-    actions.className = "card-actions";
-
-    const view = document.createElement("a");
-    view.href = viewUrl;
-    view.className = "btn btn-primary";
-    view.textContent = "View";
-
-    const copy = document.createElement("button");
-    copy.className = "btn btn-ghost";
-    copy.textContent = "Copy link";
-    copy.addEventListener("click", async () => {
-      const link = new URL(viewUrl, location.href).href;
-      try { await navigator.clipboard.writeText(link); copy.textContent = "Copied"; }
-      catch { prompt("Copy this link:", link); }
-      setTimeout(() => { copy.textContent = "Copy link"; }, 1500);
-    });
-
-    actions.append(view, copy);
-
-    if (admin) {
-      const del = document.createElement("button");
-      del.className = "btn btn-danger";
-      del.textContent = "Delete";
-      del.addEventListener("click", () => deleteItem(item, del));
-      actions.append(del);
-    }
-
-    body.append(actions);
-    li.append(thumbLink, body);
-    list.append(li);
-  }
-}
-
-async function deleteItem(item, button) {
-  if (!confirm(`Delete "${item.title}"? This removes the file and can't be undone.`)) return;
-  button.disabled = true;
-  try {
-    const ignoreMissing = (e) => { if (e.code !== "storage/object-not-found") throw e; };
-    await deleteObject(ref(storage, item.storagePath)).catch(ignoreMissing);
-    if (item.thumbPath) await deleteObject(ref(storage, item.thumbPath)).catch(ignoreMissing);
-    await deleteDoc(doc(db, "media", item.id));
-  } catch (e) {
-    alert("Delete failed: " + e.message);
-    button.disabled = false;
-  }
 }
