@@ -5,9 +5,17 @@ import {
   doc, getDoc, getDocs, collection, query, where
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { Panel } from "./vr-panel.js";
+import { getParticipant } from "./participant.js";
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
+const fromJoin = params.get("from") === "join";
+// Who is watching (null for instructors previewing). Used for saving responses in a later stage.
+const participant = getParticipant();
+if (participant) {
+  $("participant-label").textContent = `Signed in as ${participant.name}`;
+  $("participant-label").hidden = false;
+}
 const CORS_HELP = "If this is your first upload, check that CORS is set on your Storage bucket (README, step 6).";
 
 function showMessage(msg) {
@@ -180,6 +188,11 @@ function showLastFrame(video) {
 }
 
 function setBackLink(projectId, label) {
+  if (fromJoin) {   // students go back to their scenario list, not the instructor pages
+    $("back-link").href = "join.html";
+    $("back-link").textContent = "← My scenarios";
+    return;
+  }
   $("back-link").href = `index.html#/project/${encodeURIComponent(projectId)}`;
   $("back-link").textContent = label;
 }

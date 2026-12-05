@@ -4,11 +4,13 @@ import {
   GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
-  collection, doc, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, serverTimestamp
+  collection, doc, addDoc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, onSnapshot, query, orderBy,
+  serverTimestamp, arrayUnion, arrayRemove
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
   ref, uploadBytesResumable, getDownloadURL, deleteObject
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-storage.js";
+import { randomCode } from "./participant.js";
 
 const $ = (id) => document.getElementById(id);
 const UNASSIGNED = "unassigned";   // pseudo-project for media uploaded before projects existed
@@ -25,6 +27,11 @@ let draft = null;              // scenario being edited
 let draftDirty = false;
 let editorKey = "";            // what the scenario editor was last built from
 let editorItems = [];
+let showClasses = false;       // #/classes
+let classes = [];
+let classesLoaded = false;
+let classesUnsub = null;
+const classDetails = new Map(); // code -> { participants: [] | null, loading: bool }
 
 const isAdmin = (user = currentUser) =>
   !!user && ADMIN_EMAILS.map((e) => e.toLowerCase()).includes((user.email || "").toLowerCase());
@@ -56,6 +63,7 @@ if (isConfigured) {
     $("sign-in-btn").hidden = !!user;
     $("sign-out-btn").hidden = !user;
     $("user-label").textContent = user ? user.email + (isAdmin(user) ? "" : " (view only)") : "";
+    watchClasses();
     render();
   });
 }
@@ -82,6 +90,7 @@ if (isConfigured) {
 /* ============ Routing ============ */
 
 function route() {
+  showClasses = location.hash === "#/classes";
   const m = location.hash.match(/^#\/project\/(.+)$/);
   const next = m ? decodeURIComponent(m[1]) : null;
   if (next !== currentProjectId) {
@@ -100,7 +109,7 @@ function route() {
   render();
 }
 window.addEventListener("hashchange", route);
-route();
+// (first route() call is at the end of this file, after everything is defined)
 
 /* ============ Rendering ============ */
 
@@ -109,10 +118,22 @@ function render() {
     ? { id: UNASSIGNED, name: "Unassigned media", description: "Uploaded before projects existed. Use “Move to” on each item to file it in a project." }
     : projects.find((p) => p.id === currentProjectId);
 
+  $("admin-nav").hidden = !isAdmin();
+  $("nav-classes").classList.toggle("active", showClasses);
+  $("nav-projects").classList.toggle("active", !showClasses);
+  $("classes-view").hidden = !showClasses;
+  if (showClasses) {
+    for (const id of ["projects-view", "project-view", "missing-view"]) $(id).hidden = true;
+    document.title = "Classes · 360 Case Studies";
+    renderClasses();
+    return;
+  }
+
   const missing = currentProjectId && !project && projectsLoaded;
   $("projects-view").hidden = !!currentProjectId;
   $("project-view").hidden = !project;
   $("missing-view").hidden = !missing;
+  if (!currentProjectId) document.title = "360 Case Studies";
 
   if (!currentProjectId) renderProjectList();
   else if (project) renderProject(project);
@@ -930,3 +951,295 @@ function setStatus(msg, kind = "") {
   el.textContent = msg;
   el.className = "status " + kind;
 }
+
+/* ============ Classes (instructors) ============ */
+// classes/{CODE}: { name, projectIds, active, createdBy, createdAt }
+// classes/{CODE}/participants/{id}: { name, nameKey, createdAt, lastSeen }
+// classes/{CODE}/names/{nameKey}: { name, createdAt }   (so a name can't be taken twice)
+
+function watchClasses() {
+  if (isAdmin() && !classesUnsub) {
+    classesUnsub = onSnapshot(query(collection(db, "classes"), orderBy("createdAt", "desc")), (snap) => {
+      classes = snap.docs.map((d) => ({ code: d.id, ...d.data() }));
+      classesLoaded = true;
+      render();
+    }, (err) => showMessage("classes-message", "Couldn't load classes: " + err.message));
+  } else if (!isAdmin() && classesUnsub) {
+    classesUnsub();
+    classesUnsub = null;
+    classes = [];
+    classesLoaded = false;
+    classDetails.clear();
+  }
+}
+
+function joinUrl(code) {
+  const u = new URL("join.html", location.href);
+  u.hash = "";
+  u.search = code ? `?code=${code}` : "";
+  return u.href;
+}
+
+function fmtDate(ts) {
+  const d = ts?.toDate ? ts.toDate() : typeof ts === "number" ? new Date(ts) : null;
+  if (!d) return "—";
+  return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+function projectChecks(container, checkedIds, onChange) {
+  container.replaceChildren();
+  if (!projects.length) {
+    const p = document.createElement("p");
+    p.className = "muted small";
+    p.textContent = "No projects yet. Create a project first.";
+    container.append(p);
+    return;
+  }
+  for (const proj of projects) {
+    const label = document.createElement("label");
+    label.className = "check";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = proj.id;
+    box.checked = checkedIds.includes(proj.id);
+    if (onChange) box.addEventListener("change", () => onChange(proj.id, box.checked, box));
+    const text = document.createElement("span");
+    text.textContent = proj.name + (proj.scenario?.start ? "" : " (no scenario yet)");
+    label.append(box, text);
+    container.append(label);
+  }
+}
+
+function renderClasses() {
+  const admin = isAdmin();
+  $("new-class-btn").hidden = !admin;
+  $("classes-intro").hidden = !admin;
+  $("join-url").textContent = joinUrl().replace(/^https?:\/\//, "");
+  const list = $("class-list");
+  list.replaceChildren();
+
+  if (!admin) {
+    $("new-class-form").hidden = true;
+    showMessage("classes-message", "Sign in as an instructor to manage classes.");
+    return;
+  }
+  if (!classesLoaded) { showMessage("classes-message", "Loading…"); return; }
+  showMessage("classes-message", classes.length ? "" : "No classes yet. Create one to get a class code for your students.");
+
+  // Keep the new-class checklist in sync with projects (without wiping ticks).
+  if ($("new-class-form").hidden) projectChecks($("new-class-projects"), []);
+
+  for (const c of classes) list.append(classCard(c));
+}
+
+function classCard(c) {
+  const card = document.createElement("div");
+  card.className = "class-card" + (c.active ? "" : " closed");
+
+  // Header: name, code, status
+  const head = document.createElement("div");
+  head.className = "class-head";
+  const left = document.createElement("div");
+  const h3 = document.createElement("h3");
+  h3.textContent = c.name;
+  const pill = document.createElement("span");
+  pill.className = "pill " + (c.active ? "pill-open" : "pill-closed");
+  pill.textContent = c.active ? "Open" : "Closed";
+  h3.append(" ", pill);
+  const sub = document.createElement("p");
+  sub.className = "muted small";
+  sub.textContent = c.active ? "Students can join with this code." : "Students can't sign in until you reopen it.";
+  left.append(h3, sub);
+  const code = document.createElement("div");
+  code.className = "class-code";
+  code.textContent = c.code;
+  code.title = "Class code";
+  head.append(left, code);
+  card.append(head);
+
+  // Actions
+  const actions = document.createElement("div");
+  actions.className = "card-actions";
+  const copy = document.createElement("button");
+  copy.className = "btn btn-ghost";
+  copy.textContent = "Copy join link";
+  copy.addEventListener("click", async () => {
+    const link = joinUrl(c.code);
+    try { await navigator.clipboard.writeText(link); copy.textContent = "Copied"; }
+    catch { prompt("Copy this link:", link); }
+    setTimeout(() => { copy.textContent = "Copy join link"; }, 1500);
+  });
+  const toggle = document.createElement("button");
+  toggle.className = "btn btn-ghost";
+  toggle.textContent = c.active ? "Close class" : "Reopen class";
+  toggle.addEventListener("click", async () => {
+    toggle.disabled = true;
+    try { await updateDoc(doc(db, "classes", c.code), { active: !c.active }); }
+    catch (e) { alert("Couldn't update: " + e.message); toggle.disabled = false; }
+  });
+  const del = document.createElement("button");
+  del.className = "btn btn-danger";
+  del.textContent = "Delete class";
+  del.addEventListener("click", () => deleteClass(c, del));
+  actions.append(copy, toggle, del);
+  card.append(actions);
+
+  // Scenarios included
+  const scen = document.createElement("fieldset");
+  scen.className = "checks-field";
+  const legend = document.createElement("legend");
+  legend.textContent = "Scenarios in this class";
+  const checks = document.createElement("div");
+  checks.className = "checks";
+  projectChecks(checks, c.projectIds || [], async (projectId, on, box) => {
+    box.disabled = true;
+    try {
+      await updateDoc(doc(db, "classes", c.code), { projectIds: on ? arrayUnion(projectId) : arrayRemove(projectId) });
+    } catch (e) {
+      alert("Couldn't update: " + e.message);
+      box.checked = !on;
+      box.disabled = false;
+    }
+  });
+  scen.append(legend, checks);
+  card.append(scen);
+
+  // Participants
+  const detail = classDetails.get(c.code);
+  const part = document.createElement("div");
+  part.className = "participants";
+  const partHead = document.createElement("div");
+  partHead.className = "participants-head";
+  const ph = document.createElement("strong");
+  ph.textContent = detail?.participants ? `Participants (${detail.participants.length})` : "Participants";
+  const load = document.createElement("button");
+  load.className = "btn btn-ghost";
+  load.textContent = detail?.participants ? "Refresh" : "Show participants";
+  load.disabled = !!detail?.loading;
+  load.addEventListener("click", () => loadParticipants(c.code));
+  partHead.append(ph, load);
+  if (detail?.participants) {
+    const hide = document.createElement("button");
+    hide.className = "btn btn-ghost";
+    hide.textContent = "Hide";
+    hide.addEventListener("click", () => { classDetails.delete(c.code); render(); });
+    partHead.append(hide);
+  }
+  part.append(partHead);
+
+  if (detail?.participants) {
+    if (!detail.participants.length) {
+      const none = document.createElement("p");
+      none.className = "muted small";
+      none.textContent = "No one has signed in yet.";
+      part.append(none);
+    } else {
+      const table = document.createElement("table");
+      table.className = "people";
+      table.innerHTML = "<thead><tr><th>Name</th><th>First signed in</th><th>Last seen</th><th></th></tr></thead>";
+      const tbody = document.createElement("tbody");
+      for (const p of detail.participants) {
+        const tr = document.createElement("tr");
+        for (const text of [p.name, fmtDate(p.createdAt), fmtDate(p.lastSeen)]) {
+          const td = document.createElement("td");
+          td.textContent = text;
+          tr.append(td);
+        }
+        const td = document.createElement("td");
+        const rm = document.createElement("button");
+        rm.className = "btn btn-ghost btn-small";
+        rm.textContent = "Remove";
+        rm.title = "Removes this sign-in. They can sign up again with a new PIN.";
+        rm.addEventListener("click", async () => {
+          if (!confirm(`Remove ${p.name} from ${c.name}? They can sign up again with a new PIN.`)) return;
+          rm.disabled = true;
+          try {
+            await deleteDoc(doc(db, "classes", c.code, "participants", p.id));
+            if (p.nameKey) await deleteDoc(doc(db, "classes", c.code, "names", p.nameKey));
+            await loadParticipants(c.code);
+          } catch (e) { alert("Couldn't remove: " + e.message); rm.disabled = false; }
+        });
+        td.append(rm);
+        tr.append(td);
+        tbody.append(tr);
+      }
+      table.append(tbody);
+      part.append(table);
+    }
+  }
+  card.append(part);
+  return card;
+}
+
+async function loadParticipants(code) {
+  classDetails.set(code, { participants: classDetails.get(code)?.participants || null, loading: true });
+  render();
+  try {
+    const snap = await getDocs(collection(db, "classes", code, "participants"));
+    const people = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    classDetails.set(code, { participants: people, loading: false });
+  } catch (e) {
+    classDetails.set(code, { participants: null, loading: false });
+    alert("Couldn't load participants: " + e.message);
+  }
+  render();
+}
+
+async function deleteClass(c, button) {
+  if (!confirm(`Delete "${c.name}" (${c.code})? Students will no longer be able to sign in with this code, and their sign-ins are removed. This can't be undone.`)) return;
+  button.disabled = true;
+  try {
+    for (const sub of ["participants", "names"]) {
+      const snap = await getDocs(collection(db, "classes", c.code, sub));
+      for (const d of snap.docs) await deleteDoc(doc(db, "classes", c.code, sub, d.id));
+    }
+    await deleteDoc(doc(db, "classes", c.code));
+    classDetails.delete(c.code);
+  } catch (e) {
+    alert("Delete stopped partway: " + e.message);
+    button.disabled = false;
+  }
+}
+
+$("new-class-btn").addEventListener("click", () => {
+  projectChecks($("new-class-projects"), []);
+  $("new-class-form").hidden = false;
+  $("new-class-name").focus();
+});
+$("new-class-cancel").addEventListener("click", () => {
+  $("new-class-form").reset();
+  $("new-class-form").hidden = true;
+  $("new-class-status").textContent = "";
+});
+
+$("new-class-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!isAdmin()) return;
+  const name = $("new-class-name").value.trim();
+  if (!name) { $("new-class-name").focus(); return; }
+  const projectIds = [...$("new-class-projects").querySelectorAll("input:checked")].map((b) => b.value);
+  const status = $("new-class-status");
+  status.textContent = "Creating…";
+  status.className = "status";
+  try {
+    let code = null;
+    for (let i = 0; i < 10 && !code; i++) {
+      const candidate = randomCode();
+      if (!(await getDoc(doc(db, "classes", candidate))).exists()) code = candidate;
+    }
+    if (!code) throw new Error("Couldn't find a free code. Try again.");
+    await setDoc(doc(db, "classes", code), {
+      name, projectIds, active: true, createdBy: currentUser.email, createdAt: serverTimestamp()
+    });
+    $("new-class-form").reset();
+    $("new-class-form").hidden = true;
+    status.textContent = "";
+  } catch (err) {
+    status.textContent = "Couldn't create the class: " + err.message;
+    status.className = "status error";
+  }
+});
+
+/* ============ Start ============ */
+route();
