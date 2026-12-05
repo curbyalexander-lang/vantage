@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>360 Media Library</title>
+  <title>360 Case Studies</title>
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
   <header class="topbar">
-    <h1>360 Media Library</h1>
+    <h1><a href="#" class="home-link">360 Case Studies</a></h1>
     <div class="auth-area">
       <span id="user-label" class="muted"></span>
       <button id="sign-in-btn" class="btn">Instructor sign in</button>
@@ -21,66 +21,130 @@
   </div>
 
   <main>
-    <section id="upload-panel" class="panel" hidden>
-      <h2>Upload 360° media</h2>
-      <form id="upload-form" novalidate>
-        <label class="dropzone" id="dropzone">
-          <input type="file" id="file-input" accept="image/*,video/*">
-          <span id="dropzone-text">Choose or drop a 360° photo or video</span>
-        </label>
+    <!-- ===== All projects ===== -->
+    <section id="projects-view">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Projects</h2>
+          <button id="new-project-btn" class="btn btn-primary" hidden>New project</button>
+        </div>
 
-        <div id="file-details" class="file-details" hidden>
-          <canvas id="thumb-preview" width="640" height="320"></canvas>
+        <form id="new-project-form" class="inline-form" hidden>
+          <label class="field">Project name
+            <input type="text" id="new-project-name" maxlength="120" required>
+          </label>
+          <label class="field">Description (optional)
+            <textarea id="new-project-desc" rows="2" maxlength="1000"></textarea>
+          </label>
+          <div class="actions">
+            <button type="submit" class="btn btn-primary">Create project</button>
+            <button type="button" id="new-project-cancel" class="btn btn-ghost">Cancel</button>
+          </div>
+          <p id="new-project-status" class="status" role="status"></p>
+        </form>
+
+        <p id="projects-message" class="muted" hidden></p>
+        <ul id="project-list" class="grid"></ul>
+      </div>
+    </section>
+
+    <!-- ===== One project ===== -->
+    <section id="project-view" hidden>
+      <a href="#" class="crumb">← All projects</a>
+
+      <div class="panel">
+        <div class="project-head">
           <div>
-            <p id="file-meta"></p>
-            <p id="aspect-warning" class="warn" hidden></p>
-            <p id="preview-note" class="muted" hidden>No preview: this browser can't decode the video (common with H.265). It can still upload and play on the Quest.</p>
+            <h2 id="project-name"></h2>
+            <p id="project-desc" class="muted"></p>
+          </div>
+          <div id="project-admin" class="card-actions" hidden>
+            <button id="edit-project-btn" class="btn btn-ghost">Edit</button>
+            <button id="delete-project-btn" class="btn btn-danger">Delete project</button>
           </div>
         </div>
 
-        <label class="field">Title
-          <input type="text" id="title-input" maxlength="120" required>
-        </label>
-
-        <div class="field-row">
-          <label class="field">Projection
-            <select id="projection-select">
-              <option value="360">360°</option>
-              <option value="180">180°</option>
-            </select>
+        <form id="edit-project-form" class="inline-form" hidden>
+          <label class="field">Project name
+            <input type="text" id="edit-project-name" maxlength="120" required>
           </label>
-          <label class="field">Stereo format
-            <select id="stereo-select">
-              <option value="mono">Mono</option>
-              <option value="top-bottom">Stereo top/bottom</option>
-              <option value="left-right">Stereo side-by-side</option>
-            </select>
+          <label class="field">Description (optional)
+            <textarea id="edit-project-desc" rows="2" maxlength="1000"></textarea>
           </label>
-        </div>
+          <div class="actions">
+            <button type="submit" class="btn btn-primary">Save</button>
+            <button type="button" id="edit-project-cancel" class="btn btn-ghost">Cancel</button>
+          </div>
+        </form>
+      </div>
 
-        <label class="field">Notes (optional)
-          <textarea id="notes-input" rows="2" maxlength="1000"></textarea>
-        </label>
+      <div id="upload-panel" class="panel" hidden>
+        <h2>Upload 360° media to this project</h2>
+        <form id="upload-form" novalidate>
+          <label class="dropzone" id="dropzone">
+            <input type="file" id="file-input" accept="image/*,video/*">
+            <span id="dropzone-text">Choose or drop a 360° photo or video</span>
+          </label>
 
-        <div class="actions">
-          <button type="submit" class="btn btn-primary" id="upload-btn" disabled>Upload</button>
-          <button type="button" class="btn btn-ghost" id="cancel-btn" hidden>Cancel upload</button>
+          <div id="file-details" class="file-details" hidden>
+            <canvas id="thumb-preview" width="640" height="320"></canvas>
+            <div>
+              <p id="file-meta"></p>
+              <p id="aspect-warning" class="warn" hidden></p>
+              <p id="preview-note" class="muted" hidden>No preview: this browser can't decode the video (common with H.265). It can still upload and play on the Quest.</p>
+            </div>
+          </div>
+
+          <label class="field">Title
+            <input type="text" id="title-input" maxlength="120" required>
+          </label>
+
+          <div class="field-row">
+            <label class="field">Projection
+              <select id="projection-select">
+                <option value="360">360°</option>
+                <option value="180">180°</option>
+              </select>
+            </label>
+            <label class="field">Stereo format
+              <select id="stereo-select">
+                <option value="mono">Mono</option>
+                <option value="top-bottom">Stereo top/bottom</option>
+                <option value="left-right">Stereo side-by-side</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="field">Notes (optional)
+            <textarea id="notes-input" rows="2" maxlength="1000"></textarea>
+          </label>
+
+          <div class="actions">
+            <button type="submit" class="btn btn-primary" id="upload-btn" disabled>Upload</button>
+            <button type="button" class="btn btn-ghost" id="cancel-btn" hidden>Cancel upload</button>
+          </div>
+          <div id="progress-wrap" class="progress-wrap" hidden>
+            <progress id="progress" max="100" value="0"></progress>
+            <span id="progress-text" class="muted"></span>
+          </div>
+          <p id="upload-status" class="status" role="status"></p>
+        </form>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Media</h2>
+          <span id="media-count" class="muted"></span>
         </div>
-        <div id="progress-wrap" class="progress-wrap" hidden>
-          <progress id="progress" max="100" value="0"></progress>
-          <span id="progress-text" class="muted"></span>
-        </div>
-        <p id="upload-status" class="status" role="status"></p>
-      </form>
+        <p id="media-message" class="muted" hidden></p>
+        <ul id="media-list" class="grid"></ul>
+      </div>
     </section>
 
-    <section class="panel">
-      <div class="panel-head">
-        <h2>Library</h2>
-        <span id="library-count" class="muted"></span>
-      </div>
-      <p id="library-message" class="muted" hidden></p>
-      <ul id="library" class="grid"></ul>
+    <!-- ===== Project not found ===== -->
+    <section id="missing-view" class="panel" hidden>
+      <p>This project wasn't found. It may have been deleted.</p>
+      <a href="#" class="btn">Back to all projects</a>
     </section>
   </main>
 
