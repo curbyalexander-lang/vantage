@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Edit clip · 360 Case Studies</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <h1><a href="index.html" class="home-link">360 Case Studies</a></h1>
+    <div class="auth-area">
+      <span id="save-status" class="muted small" role="status"></span>
+      <a id="preview-link" class="btn btn-ghost" target="_blank" rel="noopener">Preview</a>
+      <button id="save-btn" class="btn btn-primary" disabled>Save</button>
+    </div>
+  </header>
+
+  <p id="clip-message" class="banner" hidden></p>
+
+  <main class="clip-main" id="clip-main" hidden>
+    <div class="clip-left">
+      <a id="back-link" href="index.html" class="crumb">← Project</a>
+      <h2 id="clip-title" class="clip-title"></h2>
+
+      <div id="viewport" class="viewport">
+        <div class="viewport-hint small">Drag to look around · drag a hotspot to move it · scroll to zoom</div>
+        <div class="crosshair" aria-hidden="true"></div>
+      </div>
+
+      <div class="clip-toolbar">
+        <button id="set-view-btn" class="btn">Set starting view here</button>
+        <button id="go-view-btn" class="btn btn-ghost">Go to starting view</button>
+        <span class="toolbar-gap"></span>
+        <label class="small">Add
+          <select id="new-type"></select>
+        </label>
+        <button id="add-btn" class="btn btn-primary">Add hotspot at center</button>
+      </div>
+
+      <div id="video-bar" class="clip-video" hidden>
+        <button id="v-play" class="btn">Play</button>
+        <input type="range" id="v-seek" min="0" max="1000" value="0" aria-label="Video position">
+        <span id="v-time" class="small">0:00 / 0:00</span>
+      </div>
+      <div id="timeline" class="timeline" hidden></div>
+    </div>
+
+    <aside class="clip-side">
+      <div class="panel">
+        <h3>Starting view</h3>
+        <p class="small muted" id="view-label"></p>
+        <p class="small muted">Turn the view to the focal point, then select <strong>Set starting view here</strong>. In the headset, the scene turns left or right to match; it isn't tilted up or down, for comfort.</p>
+      </div>
+
+      <div class="panel">
+        <h3>Hotspots</h3>
+        <p id="no-hotspots" class="small muted">No hotspots yet. Choose a type under the view, then select <strong>Add hotspot at center</strong>.</p>
+        <ul id="hotspot-list" class="hotspot-list"></ul>
+      </div>
+
+      <div id="hotspot-form" class="panel" hidden></div>
+    </aside>
+  </main>
+
+  <script type="module" src="js/clip-editor.js"></script>
+</body>
+</html>

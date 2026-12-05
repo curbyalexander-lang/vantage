@@ -2,7 +2,7 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Instructor accounts allowed to add, edit and delete media.
+    // Instructor accounts allowed to add, edit and delete.
     // Keep in sync with storage.rules and js/firebase-config.js.
     function isAdmin() {
       return request.auth != null
@@ -10,9 +10,63 @@ service cloud.firestore {
         && request.auth.token.email.lower() in ['your.name@tcu.edu'];
     }
 
-    match /media/{mediaId} {
+    match /projects/{projectId} {
       allow read: if true;   // anyone with the link can view (fine for testing)
       allow create, update, delete: if isAdmin();
+    }
+
+    match /media/{mediaId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Classes. The document ID is the class code.
+    // Students can look up a class by its exact code, but can't list classes.
+    match /classes/{code} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin();
+
+      function classIsOpen() {
+        return get(/databases/$(database)/documents/classes/$(code)).data.active == true;
+      }
+      function validName(data) {
+        return data.name is string && data.name.size() > 0 && data.name.size() <= 60;
+      }
+
+      // One document per name, so two students can't sign up under the same name.
+      match /names/{nameKey} {
+        allow get: if true;
+        allow list: if isAdmin();
+        allow create: if classIsOpen()
+          && request.resource.data.keys().hasOnly(['name', 'createdAt'])
+          && validName(request.resource.data);
+        allow delete: if isAdmin();
+      }
+
+      // The participant ID is a hash of code + name + PIN; the PIN itself is never stored.
+      match /participants/{participantId} {
+        allow get: if true;
+        allow list: if isAdmin();
+        allow create: if classIsOpen()
+          && request.resource.data.keys().hasOnly(['name', 'nameKey', 'createdAt', 'lastSeen'])
+          && validName(request.resource.data);
+        allow update: if classIsOpen()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeen']);
+        allow delete: if isAdmin();
+
+        // One document per play-through: choices, ratings and reflections.
+        // Readable only by someone who knows the participant ID (code + name + PIN) or an instructor.
+        match /sessions/{sessionId} {
+          allow read: if true;
+          allow create, update: if exists(/databases/$(database)/documents/classes/$(code)/participants/$(participantId))
+            && request.resource.data.keys().hasOnly(['projectId', 'projectName', 'participantName', 'startedAt', 'updatedAt',
+                                                     'completed', 'decisions', 'endings', 'events', 'later', 'hotspots'])
+            && request.resource.data.decisions is list && request.resource.data.decisions.size() <= 500
+            && request.resource.data.events is list && request.resource.data.events.size() <= 3000;
+          allow delete: if isAdmin();
+        }
+      }
     }
   }
 }

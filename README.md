@@ -1,6 +1,39 @@
-# VR Case Study Platform: Stage 5 (responses and reflections)
+# VR Case Study Platform: Stage 6 (hotspots, starting view, title screen)
 
-## Responses and reflections (new in Stage 5)
+## Hotspots and starting view (new in Stage 6)
+
+On a project page, each photo or video has an **Edit clip** button (instructors only). It opens `clip.html`, which shows the 360 view, a list of hotspots and a form for the selected one.
+
+**Starting view:** drag the view so the focal point is under the crosshair, then select **Set starting view here**. A dashed "Starting view" frame marks it. On a laptop, the clip opens facing that spot. In the headset, the scene turns left or right so the spot is in front of the student. It isn't tilted up or down, because tilting the world makes people uncomfortable.
+
+**Adding hotspots:** pick a type, then select **Add hotspot at center**; it appears under the crosshair. Drag any marker to move it. Selecting a hotspot in the list turns the view to it.
+
+| Type | What students see |
+| --- | --- |
+| Info | A title, text and/or an image |
+| Label | Text that's always shown in the scene; nothing to click |
+| Link | A description and an **Open link** button. Opening it takes the student out of VR into a browser tab |
+| Video | An MP4 (uploaded, or a direct link to an .mp4 file) that plays on the panel. YouTube and Vimeo can't play inside VR; use a Link for those |
+| Poll | A question with 2–6 answers. Each answer is saved with the student's responses |
+| Quiz | A question with 2–6 answers and one marked correct, plus an optional explanation. Students see right or wrong; the answer and whether it was right are saved |
+
+**Timing (videos):** by default a hotspot shows for the whole video. Untick **The whole video** to set **Appears at** and **Disappears at** (minutes:seconds), or play or scrub to a moment and use **Use current time**. The timeline under the view shows each hotspot's window. On photos, hotspots are always shown.
+
+**Save** (or Ctrl/Cmd+S) stores the starting view and hotspots on the clip. **Preview** opens the clip in the viewer in a new tab.
+
+**In the player:** when a student selects a hotspot, the video pauses and the content opens on the panel. Closing it resumes the video. On a **photo with hotspots**, students first see "Look around and explore", with a **Continue** button, so they can open hotspots before the decision appears.
+
+## Title screen (new in Stage 6)
+
+In a project's Scenario section, open **Title screen**. Tick **Show a title screen**, then add a title, a short introduction and an optional image. Save the scenario. Students see it as the first panel, in the headset or on a laptop, with a **Begin** button; the first clip starts after they select it. Keep the text short: it's read in the headset.
+
+**Updating from Stage 5:** publish both rule files again (replace the email in each):
+- `storage.rules` in Storage > Rules. It allows hotspot images and videos (`media/{id}/hotspots/…`) and title screen images (`projects/{id}/…`).
+- `firestore.rules` in Firestore > Rules. It allows poll and quiz answers in sessions.
+
+---
+
+## Stage 5: responses and reflections
 
 When a signed-in student plays a scenario, everything they do is saved as a **session**: each choice, ratings, written reflections, endings reached, and Go back / Replay / Restart. Instructors previewing without a student sign-in see the same questions, but nothing is saved. The viewer says "Preview: responses aren't saved".
 
@@ -92,6 +125,8 @@ It supports 360° and 180° media, in mono or stereo (top/bottom or side-by-side
 | `reflect.html`, `js/reflect.js` | Student laptop reflection on a past session |
 | `js/recorder.js`, `js/reflection-config.js` | Saving sessions; reflection question defaults |
 | `viewer.html`, `js/viewer.js`, `js/vr-panel.js` | WebXR viewer and scenario player (three.js) |
+| `clip.html`, `js/clip-editor.js` | Clip editor: starting view and hotspots |
+| `js/sphere.js`, `js/hotspots.js` | 360 sphere and direction helpers; hotspot markers and content |
 | `js/firebase-config.js` | **Your Firebase config and instructor email list** |
 | `js/firebase.js` | Connects to Firebase; shared helpers |
 | `css/styles.css` | Styles |
@@ -139,8 +174,8 @@ It supports 360° and 180° media, in mono or stereo (top/bottom or side-by-side
 
 **Classes** (Firestore `classes/{CODE}`): `name`, `projectIds`, `active`, `createdBy`, `createdAt`. Subcollections: `participants/{id}` (`name`, `nameKey`, `createdAt`, `lastSeen`) and `names/{nameKey}` (`name`, `createdAt`).
 
-**Sessions** (`classes/{CODE}/participants/{id}/sessions/{sessionId}`): `projectId`, `projectName`, `participantName`, `startedAt`, `updatedAt`, `completed`, `decisions` (each: `nodeId`, `nodeTitle`, `prompt`, `choice`, `target`, `targetTitle`, `at`, `superseded`, `confidence`, `influence`, `reflection`), `endings` (`nodeId`, `title`, `message`, `at`, `reflection`), `events` (the full log), `later` (`decisions` by index, `overall`). Times are milliseconds since 1970.
+**Sessions** (`classes/{CODE}/participants/{id}/sessions/{sessionId}`): `projectId`, `projectName`, `participantName`, `startedAt`, `updatedAt`, `completed`, `decisions` (each: `nodeId`, `nodeTitle`, `prompt`, `choice`, `target`, `targetTitle`, `at`, `superseded`, `confidence`, `influence`, `reflection`), `endings` (`nodeId`, `title`, `message`, `at`, `reflection`), `events` (the full log, including hotspots opened), `hotspots` (poll and quiz answers), `later` (`decisions` by index, `overall`). Times are milliseconds since 1970.
 
-**Media** (Firestore `media` collection): `projectId`, `title`, `notes`, `kind` (image/video), `projection` (360/180), `stereo` (mono/top-bottom/left-right), `contentType`, `fileName`, `size`, `width`, `height`, `duration`, `storagePath`, `url`, `thumbPath`, `thumbUrl`, `uploadedBy`, `uploadedByUid`, `createdAt`.
+**Media** (Firestore `media` collection): `projectId`, `title`, `view` (`yaw`, `pitch` in degrees), `hotspots` (each: `id`, `type`, `yaw`, `pitch`, `start`, `end`, `title`, `text`, `imageUrl`, `imagePath`, `linkUrl`, `videoUrl`, `videoPath`, `question`, `options`, `correct`, `explanation`), `notes`, `kind` (image/video), `projection` (360/180), `stereo` (mono/top-bottom/left-right), `contentType`, `fileName`, `size`, `width`, `height`, `duration`, `storagePath`, `url`, `thumbPath`, `thumbUrl`, `uploadedBy`, `uploadedByUid`, `createdAt`.
 
 Files live in Storage at `media/{itemId}/{fileName}` with a thumbnail at `media/{itemId}/thumb.jpg`.
