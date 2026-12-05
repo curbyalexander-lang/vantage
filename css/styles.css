@@ -178,6 +178,48 @@ main { max-width: 1100px; margin: 0 auto; padding: 20px 24px 60px; display: grid
 #pin-input { letter-spacing: 0.4em; max-width: 220px; }
 .btn-big { font-size: 1.1rem; padding: 12px 22px; }
 
+/* Reflection settings (scenario editor) */
+.reflection-settings { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin: 0 0 14px; background: #fcfbfd; }
+.reflection-settings summary { cursor: pointer; font-weight: 600; font-size: 0.95rem; }
+.reflection-settings[open] summary { margin-bottom: 10px; }
+.reflect-q { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid #eee; }
+.reflect-q.off input[type="text"] { opacity: 0.45; }
+.reflect-q input[type="text"] { font: inherit; padding: 7px 9px; border: 1px solid #ccc; border-radius: 6px; background: #fff; }
+.reflect-toggle { display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap; font-size: 0.92rem; }
+.reflect-options { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+
+/* Responses (instructor) */
+.responses { margin-top: 14px; padding: 12px 14px; background: #faf9fb; border: 1px solid var(--line); border-radius: 8px; }
+.responses h4 { margin: 0 0 8px; }
+.session { margin-bottom: 16px; }
+.session-head { margin-bottom: 6px; }
+.responses-table td { vertical-align: top; }
+.responses-table td:last-child { text-align: left; }
+.responses-table tr.superseded td { color: #888; }
+
+/* Student pages */
+.session-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.session-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.reflect-main { max-width: 820px; }
+#reflect-content { display: grid; gap: 16px; }
+.steps { display: grid; gap: 16px; }
+.step h3 { margin: 4px 0 10px; font-size: 1.1rem; }
+.step p { margin: 0 0 6px; }
+.step.superseded { opacity: 0.75; }
+.step.ending { border-left: 4px solid var(--accent); }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0 0 14px; font-size: 0.92rem; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; }
+.reflect-text { display: block; width: 100%; margin-top: 6px; padding: 10px 12px; font: inherit; font-weight: 400; border: 1px solid #ccc; border-radius: 6px; resize: vertical; }
+.reflect-bar { position: sticky; bottom: 0; display: flex; justify-content: flex-end; align-items: center; gap: 12px; padding: 12px 0; background: linear-gradient(transparent, var(--bg) 30%); }
+
+/* Text entry in the viewer: invisible in VR (the Quest keyboard shows the text), visible on a laptop */
+.text-entry { position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; resize: none; z-index: -1; }
+.text-entry.visible {
+  left: 50%; top: 96px; transform: translateX(-50%); width: min(640px, calc(100% - 24px)); height: 80px;
+  opacity: 1; z-index: 5; padding: 10px 12px; font: inherit; border-radius: 8px; border: 2px solid var(--accent);
+}
+
 /* Viewer */
 .viewer-body { background: #000; overflow: hidden; }
 .viewer-body canvas { display: block; touch-action: none; cursor: grab; }
@@ -190,7 +232,7 @@ main { max-width: 1100px; margin: 0 auto; padding: 20px 24px 60px; display: grid
 .viewer-ui .btn { background: rgba(255, 255, 255, 0.9); }
 .viewer-title { background: rgba(0, 0, 0, 0.55); color: #fff; padding: 6px 12px; border-radius: 6px; display: flex; flex-direction: column; }
 .viewer-title .muted { color: #ccc; }
-.viewer-hint { position: fixed; top: 70px; left: 12px; color: #ccc; margin: 0; text-shadow: 0 1px 2px #000; }
+.viewer-hint { position: fixed; bottom: 16px; left: 12px; color: #ccc; margin: 0; text-shadow: 0 1px 2px #000; }
 .video-controls {
   position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); width: min(640px, calc(100% - 24px));
   display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px;
