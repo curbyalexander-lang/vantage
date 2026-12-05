@@ -220,6 +220,63 @@ main { max-width: 1100px; margin: 0 auto; padding: 20px 24px 60px; display: grid
   opacity: 1; z-index: 5; padding: 10px 12px; font: inherit; border-radius: 8px; border: 2px solid var(--accent);
 }
 
+/* Title screen settings */
+.intro-q { display: grid; gap: 8px; }
+.intro-q textarea { font: inherit; padding: 8px 10px; border: 1px solid #ccc; border-radius: 6px; resize: vertical; }
+.intro-q.off { opacity: 0.5; }
+.intro-image { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.intro-image img { width: 160px; max-height: 100px; object-fit: cover; border-radius: 6px; }
+
+/* Clip editor */
+.clip-main { max-width: 1400px; display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; }
+.clip-left { display: grid; gap: 10px; min-width: 0; }
+.clip-title { margin: 0; font-size: 1.25rem; }
+.viewport { position: relative; aspect-ratio: 16 / 9; background: #111; border-radius: 10px; overflow: hidden; }
+.viewport canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.viewport-hint { position: absolute; left: 10px; bottom: 8px; color: #eee; text-shadow: 0 1px 2px #000; pointer-events: none; }
+.crosshair { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; pointer-events: none; }
+.crosshair::before, .crosshair::after { content: ""; position: absolute; background: rgba(255,255,255,0.85); box-shadow: 0 0 2px #000; }
+.crosshair::before { left: 10px; top: 0; width: 2px; height: 22px; }
+.crosshair::after { top: 10px; left: 0; height: 2px; width: 22px; }
+.clip-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.clip-toolbar select { font: inherit; padding: 6px 8px; border: 1px solid #ccc; border-radius: 6px; margin-left: 4px; }
+.toolbar-gap { flex: 1; }
+.clip-video { display: flex; align-items: center; gap: 10px; }
+.clip-video input[type="range"] { flex: 1; accent-color: var(--accent); }
+.timeline { --tl-name: 150px; position: relative; display: grid; gap: 4px; padding: 8px 0; }
+.tl-row { display: grid; grid-template-columns: var(--tl-name) 1fr; align-items: center; cursor: pointer; }
+.tl-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 8px; }
+.tl-track { position: relative; height: 14px; background: #ebe8ee; border-radius: 7px; }
+.tl-bar { position: absolute; top: 0; bottom: 0; background: #a58cc0; border-radius: 7px; }
+.tl-row.selected .tl-bar { background: var(--accent); }
+.tl-row.selected .tl-name { font-weight: 700; }
+.playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #d33; left: var(--tl-name); pointer-events: none; z-index: 1; }
+.clip-side { display: grid; gap: 14px; }
+.clip-side .panel { padding: 16px; }
+.clip-side h3 { margin: 0 0 8px; font-size: 1rem; }
+.clip-side .panel-head h3 { margin: 0; }
+.clip-side p { margin: 0 0 8px; }
+.hotspot-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.hotspot-list button { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; font: inherit; background: #fff; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.hotspot-list li.selected button { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; background: var(--accent-soft); }
+#hotspot-form .field select, #hotspot-form .field input[type="text"], #hotspot-form .field input[type="url"], #hotspot-form .field textarea {
+  display: block; width: 100%; margin-top: 4px; padding: 7px 9px; font: inherit; font-weight: 400; border: 1px solid #ccc; border-radius: 6px; background: #fff;
+}
+#hotspot-form .field > input[type="url"] { margin-top: 6px; }
+.timing { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px 4px; margin: 0 0 12px; }
+.timing legend { font-size: 0.9rem; font-weight: 600; padding: 0 4px; }
+.time-row { display: grid; grid-template-columns: 100px 90px auto; align-items: center; gap: 8px; margin-top: 8px; }
+.time-row input { font: inherit; padding: 5px 8px; border: 1px solid #ccc; border-radius: 6px; width: 100%; }
+.option-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.option-row input[type="text"] { flex: 1; font: inherit; font-weight: 400; padding: 6px 9px; border: 1px solid #ccc; border-radius: 6px; }
+.hotspot-img { display: block; max-width: 100%; max-height: 180px; border-radius: 6px; margin: 6px 0; }
+.file-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0; font-weight: 400; }
+#hotspot-form .field { font-weight: 600; }
+
+@media (max-width: 1000px) {
+  .clip-main { grid-template-columns: 1fr; }
+}
+
 /* Viewer */
 .viewer-body { background: #000; overflow: hidden; }
 .viewer-body canvas { display: block; touch-action: none; cursor: grab; }
@@ -251,3 +308,7 @@ main { max-width: 1100px; margin: 0 auto; padding: 20px 24px 60px; display: grid
   .topbar { padding: 12px 16px; }
   main { padding: 16px; }
 }
+
+/* Clip editor: option rows (more specific than the generic field rule above) */
+#hotspot-form .option-row input[type="text"] { flex: 1; width: auto; margin-top: 0; }
+#hotspot-form .option-row input[type="radio"] { width: auto; margin: 0; flex: none; }
